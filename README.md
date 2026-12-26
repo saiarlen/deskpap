@@ -1,7 +1,7 @@
 # deskpap
 
-**A tactile Kindle-style developer notebook, daily checklist, and office-to-home hand-off tool inside Chrome.**  
-Never lose track of dev notes, bug points, code snippets, or unfinished todos between your office desk and home machine. Zero bloat (~50 KB), zero ads, zero tracking.
+**A tactile Kindle-style notebook, daily checklist, and office-to-home hand-off tool inside Chrome — built for work, study, and software projects.**  
+Never lose track of meeting notes, tasks, key points, code snippets, or checklists between your office desk and home computer. Zero bloat (~52 KB), zero ads, zero tracking.
 
 [![Install on Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install%20deskpap-1d6f63?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/deskpap/mdlapceahcngneoideaiejoaeedlnpfg)
 
@@ -11,10 +11,11 @@ Never lose track of dev notes, bug points, code snippets, or unfinished todos be
 - **Three Switchable Views:** Jump seamlessly between **Popup (`400×560`)**, **Pinned Side Panel** beside your code/PRs (`Cmd+Shift+K` on Mac / `Alt+Shift+D` on Windows/Linux), and **Full Desk** (`>= 780px` 2-column workspace). Choose in Settings whether the toolbar icon opens Popup or Side Panel.
 - **Kindle Paper & Kindle Dark UI:** Ruled paper sheets, red margin line, soft elevation shadows, crisp corners, and 5 ink accents (**Kindle Ink B&W**, **Indigo**, **Sage**, **Terracotta**, **Amber**).
 - **Automatic Chrome Google Sync:** Uses your signed-in Chrome profile immediately with zero API keys or setup. Optional one-click **Google Drive (`appDataFolder`)** backup also supported.
-- **Built for Developers:** Interactive checklists, syntax-clean **Code Snippets** (1-click copy), labeled **Callouts** (`idea` / `bug` / `reminder`), `#tags`, right-click web clipper, and `.md`/`.json` export.
+- **Built for Everyone Who Works Across Devices:** Interactive checklists, project organization, right-click web clipper, `.md`/`.json` export, plus power tools for tech/product teams (**Code Snippets** with 1-click copy, labeled **Callouts** `idea` / `bug` / `reminder`, `#tags`, and **Standup / EOD** Markdown export).
 
-## What's New in v1.1.1
-- **Voice-to-Text Dictation (`Mic` / `Alt+V`):** Hands-free speech-to-text typing directly into todos, notes, code, and bug callouts (with multi-language selection in Settings and one-time tab mic setup).
+## What's New in v1.1.2
+- **Broad Search & Productivity Positioning:** Clean universal title & summary for work, study, PM, writing, and dev workflows.
+- **Voice-to-Text Dictation (`Mic` / `Alt+V`):** Hands-free speech-to-text typing directly into todos, notes, code, and callouts (with 10-language selector in Settings and one-time tab mic setup).
 - **1-Click Standup / EOD Report:** Click **Standup** on Today (or inside **Wrap Up**) to copy a formatted Markdown summary grouped by *Done*, *Next* (`[!]` priorities first), and *Blockers / Bugs*.
 - **Project Quick-Links:** Pin up to 8 repo, Jira, staging, or PR URLs per project (`+ Link` with instant *Use current browser tab*).
 - **Checklist Templates:** Save any reusable checklist (`Save tpl`) or insert stock templates (**PR Review**, **Deploy Check**) in one click.
