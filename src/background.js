@@ -4,30 +4,19 @@ importScripts('store.js');
 const MENU_CLIP_ID = 'deskpap-clip-selection';
 const MENU_CLIP_TODO_ID = 'deskpap-clip-todo';
 
-function todayIso() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function makeId(prefix = 'n') {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-}
-
 function setupMenus() {
   chrome.contextMenus.removeAll(() => {
+    void chrome.runtime.lastError;
     chrome.contextMenus.create({
       id: MENU_CLIP_ID,
       title: 'Save note to deskpap',
       contexts: ['selection']
-    });
+    }, () => { void chrome.runtime.lastError; });
     chrome.contextMenus.create({
       id: MENU_CLIP_TODO_ID,
       title: 'Add as todo in deskpap',
       contexts: ['selection']
-    });
+    }, () => { void chrome.runtime.lastError; });
   });
 }
 
@@ -66,6 +55,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
   const isTodo = info.menuItemId === MENU_CLIP_TODO_ID;
   const now = Date.now();
+  const { todayIso, makeId } = self.DeskpapStore;
   const date = todayIso();
 
   try {
@@ -86,12 +76,13 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       title: isTodo ? '' : noteTitle,
       blocks: [
         isTodo
-          ? { id: makeId('b'), type: 'todo', text, done: false, kind: 'idea', lang: 'text' }
-          : { id: makeId('b'), type: 'text', text, done: false, kind: 'idea', lang: 'text' }
+          ? { id: makeId('b'), type: 'todo', text, done: false, priority: false, kind: 'idea', lang: 'text' }
+          : { id: makeId('b'), type: 'text', text, done: false, priority: false, kind: 'idea', lang: 'text' }
       ],
       tags: isTodo ? ['clipped'] : ['clip'],
       sourceUrl,
       pinned: false,
+      archived: false,
       updatedAt: now
     };
 
@@ -101,10 +92,10 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     self.DeskpapStore.syncWithChrome(data).catch(() => {});
 
     // Badge flash confirmation
-    chrome.action.setBadgeText({ text: '+1' });
-    chrome.action.setBadgeBackgroundColor({ color: '#4f46e5' });
+    chrome.action.setBadgeText({ text: '+1' }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ color: '#4f46e5' }).catch(() => {});
     setTimeout(() => {
-      chrome.action.setBadgeText({ text: '' });
+      chrome.action.setBadgeText({ text: '' }).catch(() => {});
     }, 1800);
   } catch (err) {
     console.error('deskpap clip failed:', err);

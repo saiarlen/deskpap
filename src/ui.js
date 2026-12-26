@@ -33,12 +33,12 @@
     view: 'today', // today | projects | all | pinned
     activeDate: Store.todayIso(),
     activeTag: null,
-    allFilter: 'all', // all | todos | code | bugs | pinned
+    allFilter: 'all', // all | todos | code | bugs | pinned | archived
     inlineSearch: '',
     composerType: 'todo', // todo | text | code | callout
     syncStatus: 'idle',
     syncMessage: 'Synced',
-    modal: null, // null | 'search' | 'wrapup' | 'settings' | 'new-project'
+    modal: null, // null | 'search' | 'wrapup' | 'settings' | 'new-project' | 'add-link' | 'templates'
     searchQuery: '',
     newProjColor: Store.PROJECT_COLORS[0],
     chromeUsage: { used: 0, max: 102400 },
@@ -187,8 +187,9 @@
   function stateSignature(d) {
     if (!d) return '';
     return JSON.stringify([
-      (d.notes || []).map((n) => `${n.id}:${n.updatedAt}:${n.projectId}:${n.pinned}`),
-      (d.projects || []).map((p) => `${p.id}:${p.name}:${p.updatedAt}`),
+      (d.notes || []).map((n) => `${n.id}:${n.updatedAt}:${n.projectId}:${n.pinned}:${Boolean(n.archived)}`),
+      (d.projects || []).map((p) => `${p.id}:${p.name}:${(p.links || []).length}:${p.updatedAt}`),
+      (d.templates || []).map((t) => `${t.id}:${t.updatedAt}`),
       d.handoff ? d.handoff.updatedAt : 0,
       d.settings ? `${d.settings.theme}:${d.settings.accent}:${d.settings.updatedAt}` : ''
     ]);
@@ -246,8 +247,10 @@
   function getFilteredNotes() {
     const pid = activeProjectId();
     const q = state.inlineSearch.trim().toLowerCase();
+    const wantArchived = state.view === 'all' && state.allFilter === 'archived';
 
     return state.data.notes.filter((n) => {
+      if (Boolean(n.archived) !== wantArchived) return false;
       if (pid !== 'all' && n.projectId !== pid) return false;
       if (state.activeTag && !n.tags.includes(state.activeTag)) return false;
 
@@ -281,7 +284,7 @@
 
     if (state.composerType === 'todo') {
       // Group quick todos cleanly into one card per day+project
-      let card = state.data.notes.find((n) => n.date === targetDate && n.projectId === pid && n.title === 'Checklist');
+      let card = state.data.notes.find((n) => !n.archived && n.date === targetDate && n.projectId === pid && n.title === 'Checklist');
       if (!card) {
         card = {
           id: Store.makeId('cl'),
@@ -293,6 +296,7 @@
           tags: [],
           sourceUrl: null,
           pinned: false,
+          archived: false,
           updatedAt: now
         };
         state.data.notes.unshift(card);
@@ -302,6 +306,7 @@
         type: 'todo',
         text,
         done: false,
+        priority: false,
         kind: 'idea',
         lang: 'text'
       });
@@ -320,6 +325,7 @@
             type: state.composerType,
             text,
             done: false,
+            priority: false,
             kind: isBug ? 'bug' : 'idea',
             lang: 'text'
           }
@@ -327,6 +333,7 @@
         tags: isBug ? ['bug'] : [],
         sourceUrl: null,
         pinned: false,
+        archived: false,
         updatedAt: now
       };
       state.data.notes.unshift(note);
@@ -346,6 +353,7 @@
       id: Store.makeId('p'),
       name: clean,
       color: color || Store.PROJECT_COLORS[state.data.projects.length % Store.PROJECT_COLORS.length],
+      links: [],
       updatedAt: now
     };
     state.data.projects.push(proj);
@@ -390,10 +398,11 @@
       section: 'daily',
       date: today,
       title: 'Carried Over',
-      blocks: past.map((p) => ({ id: Store.makeId('b'), type: 'todo', text: p.text, done: false, kind: 'idea', lang: 'text' })),
+      blocks: past.map((p) => ({ id: Store.makeId('b'), type: 'todo', text: p.text, done: false, priority: Boolean(p.priority), kind: 'idea', lang: 'text' })),
       tags: ['carry-over'],
       sourceUrl: null,
       pinned: false,
+      archived: false,
       updatedAt: now
     });
     for (const p of past) {
@@ -417,9 +426,10 @@
     const blocksHtml = note.blocks.map((b) => {
       if (b.type === 'todo') {
         return `
-          <div class="block-row">
+          <div class="block-row todo-row ${b.priority ? 'is-priority' : ''}">
             <input type="checkbox" class="checkbox" data-action="toggle-todo" data-note="${note.id}" data-block="${b.id}" ${b.done ? 'checked' : ''}>
-            <textarea rows="1" class="block-text ${b.done ? 'done' : ''}" data-note="${note.id}" data-block="${b.id}" data-block-id="${b.id}" data-type="todo" placeholder="Todo item…">${esc(b.text)}</textarea>
+            <textarea rows="1" class="block-text ${b.done ? 'done' : ''}" data-note="${note.id}" data-block="${b.id}" data-block-id="${b.id}" data-type="todo" placeholder="Todo item… (Alt+↑/↓ to reorder)">${esc(b.text)}</textarea>
+            <button class="todo-prio-btn ${b.priority ? 'active' : ''}" title="${b.priority ? 'Clear priority' : 'Mark urgent (!)'}" data-action="toggle-priority" data-note="${note.id}" data-block="${b.id}">!</button>
             <button class="block-rm" title="Remove" data-action="del-block" data-note="${note.id}" data-block="${b.id}">&times;</button>
           </div>`;
       }
@@ -469,12 +479,15 @@
       `<button class="tag-chip" data-action="rm-tag" data-note="${note.id}" data-tag="${esc(t)}" title="Remove tag">#${esc(t)} &times;</button>`
     ).join('');
 
+    const hasTodos = note.blocks.some((b) => b.type === 'todo' && b.text.trim());
+
     return `
-      <article class="note-card ${note.pinned ? 'pinned' : ''}">
+      <article class="note-card ${note.pinned ? 'pinned' : ''} ${note.archived ? 'archived' : ''}">
         <div class="note-head">
           <span class="proj-dot" style="background:${esc(proj.color)}" title="${esc(proj.name)}"></span>
           <input type="text" class="note-title" data-action="edit-title" data-note="${note.id}" value="${esc(note.title)}" placeholder="Untitled note…">
           <div class="note-actions">
+            ${note.archived ? `<button class="btn btn-xs btn-soft" data-action="unarchive-note" data-note="${note.id}">Restore</button>` : ''}
             <select class="proj-select" data-action="change-project" data-note="${note.id}" title="Move to project">${projectOptions}</select>
             <button class="icon-btn ${note.pinned ? 'active' : ''}" data-action="toggle-pin" data-note="${note.id}" title="${note.pinned ? 'Unpin' : 'Pin'}">${ICONS.pin}</button>
             <button class="icon-btn" data-action="del-note" data-note="${note.id}" title="Delete">${ICONS.trash}</button>
@@ -487,6 +500,7 @@
             <button class="btn btn-xs btn-ghost" data-action="add-block" data-note="${note.id}" data-btype="text">+ Note</button>
             <button class="btn btn-xs btn-ghost" data-action="add-block" data-note="${note.id}" data-btype="code">+ Code</button>
             <button class="btn btn-xs btn-ghost" data-action="add-block" data-note="${note.id}" data-btype="callout">+ Point</button>
+            ${hasTodos ? `<button class="btn btn-xs btn-ghost" data-action="save-note-template" data-note="${note.id}" title="Save checklist as template">Save tpl</button>` : ''}
           </div>
           <div class="tag-row">
             ${sourceHtml}
@@ -522,6 +536,7 @@
             <button class="mode-pill ${state.composerType === 'callout' ? 'active' : ''}" data-action="set-comp" data-type="callout">Bug</button>
           </div>
           <div class="composer-right">
+            <button class="btn btn-xs btn-ghost" data-action="open-templates" title="Checklist templates">Templates</button>
             <select id="composer-project" class="proj-select" title="Save to project">${projOpts}</select>
             <button class="btn btn-sm btn-primary" data-action="submit-composer">Add</button>
           </div>
@@ -575,7 +590,7 @@
         const snippet = (n.blocks.find((b) => b.text.trim()) || {}).text || '';
         return `
           <button class="palette-item" data-action="jump-note" data-note="${n.id}">
-            <span class="palette-title">${esc(n.title || proj.name)} <span style="font-weight:var(--fw-regular);color:var(--text-muted);font-size:var(--fs-xs)">· ${esc(proj.name)} · ${n.date}</span></span>
+            <span class="palette-title">${esc(n.title || proj.name)} <span style="font-weight:var(--fw-regular);color:var(--text-muted);font-size:var(--fs-xs)">· ${esc(proj.name)} · ${n.date}${n.archived ? ' · Archived' : ''}</span></span>
             <span class="palette-sub">${esc(snippet.slice(0, 95))}</span>
           </button>`;
       }).join('') : '<div style="padding:22px;text-align:center;color:var(--text-muted)">No matching notes</div>';
@@ -585,6 +600,74 @@
           <div class="modal" style="max-width:460px">
             <input type="text" id="palette-input" class="palette-input" placeholder="Search notes, todos, code, #tags…" value="${esc(state.searchQuery)}">
             <div class="palette-list">${listHtml}</div>
+          </div>
+        </div>`;
+    }
+
+    if (state.modal === 'add-link') {
+      const curProj = Store.getProjectById(state.data, activeProjectId());
+      return `
+        <div class="backdrop" id="modal-backdrop">
+          <div class="modal" style="max-width:390px">
+            <div class="modal-head">
+              <span>Pin Link to ${esc(curProj.name)}</span>
+              <button class="icon-btn" data-action="close-modal">&times;</button>
+            </div>
+            <div class="modal-body">
+              <button class="btn btn-sm btn-soft" style="align-self:flex-start" data-action="fill-current-tab">Use current browser tab</button>
+              <div class="field">
+                <label>Title</label>
+                <input type="text" id="link-title-input" placeholder="e.g. GitHub Repo, Staging, Jira" maxlength="36">
+              </div>
+              <div class="field">
+                <label>URL (https://...)</label>
+                <input type="text" id="link-url-input" placeholder="https://github.com/...">
+              </div>
+            </div>
+            <div class="modal-foot">
+              <button class="btn btn-soft" data-action="close-modal">Cancel</button>
+              <button class="btn btn-primary" data-action="save-project-link">Save Link</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    if (state.modal === 'templates') {
+      const tpls = state.data.templates || [];
+      const listHtml = tpls.length ? tpls.map((t) => `
+        <div class="tpl-item">
+          <div class="tpl-item-info">
+            <span class="tpl-item-name">${esc(t.name)}</span>
+            <span class="tpl-item-sub">${t.items.length} item${t.items.length === 1 ? '' : 's'}</span>
+          </div>
+          <div style="display:flex;gap:5px">
+            <button class="btn btn-xs btn-primary" data-action="insert-template" data-tpl="${t.id}">Insert</button>
+            <button class="btn btn-xs btn-ghost" data-action="del-template" data-tpl="${t.id}" title="Delete">&times;</button>
+          </div>
+        </div>`).join('') : '<div style="font-size:var(--fs-sm);color:var(--text-muted)">No templates yet. Create one below or click "Save tpl" on any checklist.</div>';
+
+      return `
+        <div class="backdrop" id="modal-backdrop">
+          <div class="modal">
+            <div class="modal-head">
+              <span>Checklist Templates</span>
+              <button class="icon-btn" data-action="close-modal">&times;</button>
+            </div>
+            <div class="modal-body">
+              ${listHtml}
+              <div class="panel">
+                <strong style="font-size:var(--fs-sm)">New Template</strong>
+                <div class="field">
+                  <label>Name</label>
+                  <input type="text" id="tpl-name-input" placeholder="e.g. Morning Routine, Release Checklist" maxlength="36">
+                </div>
+                <div class="field">
+                  <label>Checklist items (one per line)</label>
+                  <textarea id="tpl-items-input" rows="3" placeholder="Check open PRs\nRun test suite\nVerify staging"></textarea>
+                </div>
+                <button class="btn btn-sm btn-soft" style="align-self:flex-start" data-action="create-template">Save Template</button>
+              </div>
+            </div>
           </div>
         </div>`;
     }
@@ -612,6 +695,7 @@
               </label>
             </div>
             <div class="modal-foot">
+              <button class="btn btn-soft" style="margin-right:auto" data-action="copy-standup">Copy Standup</button>
               <button class="btn btn-soft" data-action="close-modal">Cancel</button>
               <button class="btn btn-primary" data-action="save-wrapup">Save & Sync</button>
             </div>
@@ -702,7 +786,7 @@
               </div>
 
               <div class="panel">
-                <strong>Export & Restore</strong>
+                <strong>Export, Restore & Cleanup</strong>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
                   <button class="btn btn-sm btn-soft" data-action="export-md-today">Today (.md)</button>
                   <button class="btn btn-sm btn-soft" data-action="export-md-all">All (.md)</button>
@@ -711,6 +795,7 @@
                     Restore (.json)
                     <input type="file" id="import-json-input" accept=".json" class="hidden">
                   </label>
+                  <button class="btn btn-sm btn-soft" data-action="archive-done" title="Archive completed checklists from earlier days">Archive Done</button>
                 </div>
               </div>
             </div>
@@ -827,14 +912,32 @@
         : (state.view === 'today' ? state.activeDate : `${notes.length} note${notes.length === 1 ? '' : 's'}`);
 
       const headerRight = state.view === 'today' ? `
-        <div class="date-controls">
-          <button class="icon-btn" data-action="prev-day" title="Previous day">${ICONS.chevL}</button>
-          <span class="date-icon-wrap" title="Jump to date">
-            ${ICONS.today}
-            <input type="date" class="date-picker-native" id="date-picker" value="${state.activeDate}" title="Jump to date">
-          </span>
-          <button class="icon-btn" data-action="next-day" title="Next day">${ICONS.chevR}</button>
-          ${state.activeDate !== today ? '<button class="btn btn-xs btn-ghost" data-action="go-today">Today</button>' : ''}
+        <div style="display:flex;align-items:center;gap:6px">
+          <button class="btn btn-xs btn-soft" data-action="copy-standup" title="Copy Today's Standup / EOD Report">Standup</button>
+          <div class="date-controls">
+            <button class="icon-btn" data-action="prev-day" title="Previous day">${ICONS.chevL}</button>
+            <span class="date-icon-wrap" title="Jump to date">
+              ${ICONS.today}
+              <input type="date" class="date-picker-native" id="date-picker" value="${state.activeDate}" title="Jump to date">
+            </span>
+            <button class="icon-btn" data-action="next-day" title="Next day">${ICONS.chevR}</button>
+            ${state.activeDate !== today ? '<button class="btn btn-xs btn-ghost" data-action="go-today">Today</button>' : ''}
+          </div>
+        </div>` : '';
+
+      const projLinks = curProj && Array.isArray(curProj.links) ? curProj.links : [];
+      const projLinksHtml = curProj ? `
+        <div class="proj-links-strip">
+          ${projLinks.map((l) => {
+            const u = safeUrl(l.url);
+            if (!u) return '';
+            return `
+              <span class="proj-link-chip">
+                <a href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(u)}">↗ ${esc(l.title || u)}</a>
+                <button class="proj-link-del" data-action="del-project-link" data-project="${curProj.id}" data-link="${l.id}" title="Remove link">&times;</button>
+              </span>`;
+          }).join('')}
+          ${projLinks.length < 8 ? `<button class="btn btn-xs btn-ghost" data-action="open-add-link" title="Pin a project link">+ Link</button>` : ''}
         </div>` : '';
 
       const progressHtml = stats.total ? `
@@ -850,17 +953,26 @@
             <input type="text" id="inline-search" placeholder="Filter notes…" value="${esc(state.inlineSearch)}">
           </div>
           <div style="display:flex;gap:4px;flex-wrap:wrap">
-            ${['all', 'todos', 'code', 'bugs', 'pinned'].map((f) =>
+            ${['all', 'todos', 'code', 'bugs', 'pinned', 'archived'].map((f) =>
               `<button class="tag-chip ${state.allFilter === f ? 'active' : ''}" data-action="set-all-filter" data-filter="${f}">${f === 'all' ? 'All' : f.charAt(0).toUpperCase() + f.slice(1)}</button>`
             ).join('')}
           </div>
         </div>` : '';
 
+      const emptyTitle = state.view === 'all' && state.allFilter === 'archived'
+        ? 'No archived notes'
+        : (state.view === 'pinned' ? 'No pinned notes' : 'Nothing here yet');
+      const emptyDesc = state.view === 'all' && state.allFilter === 'archived'
+        ? 'Completed checklists from past days can be archived from Settings -> Archive Done.'
+        : (state.view === 'pinned'
+            ? 'Click the pin icon on any note card to keep it handy here.'
+            : 'Use the quick box above to add a todo, note, code snippet, or bug point.');
+
       const cardsHtml = notes.length
         ? `<div class="notes-stack">${notes.map(renderNoteCard).join('')}</div>`
         : `<div class="empty-state">
-             <h3>Nothing here yet</h3>
-             <p>Use the quick box above to add a todo, note, code snippet, or bug point.</p>
+             <h3>${emptyTitle}</h3>
+             <p>${emptyDesc}</p>
            </div>`;
 
       mainBody = `
@@ -871,6 +983,7 @@
           </div>
           ${headerRight}
         </div>
+        ${projLinksHtml}
         ${handoffHtml}
         ${carryHtml}
         ${progressHtml}
@@ -1183,7 +1296,7 @@
     } else if (action === 'add-block') {
       const note = state.data.notes.find((n) => n.id === noteId);
       if (note) {
-        const nb = { id: Store.makeId('b'), type: el.dataset.btype, text: '', done: false, kind: 'idea', lang: 'text' };
+        const nb = { id: Store.makeId('b'), type: el.dataset.btype, text: '', done: false, priority: false, kind: 'idea', lang: 'text' };
         note.blocks.push(nb);
         note.updatedAt = Date.now();
         scheduleSaveAndSync();
@@ -1218,8 +1331,13 @@
     } else if (action === 'jump-note') {
       const note = state.data.notes.find((n) => n.id === noteId);
       if (note) {
-        state.view = 'today';
-        state.activeDate = note.date;
+        if (note.archived) {
+          state.view = 'all';
+          state.allFilter = 'archived';
+        } else {
+          state.view = 'today';
+          state.activeDate = note.date;
+        }
         state.data.settings.activeProjectId = note.projectId;
         state.modal = null;
         render();
@@ -1256,6 +1374,143 @@
       downloadFile(`deskpap-all-${Store.todayIso()}.md`, Store.toMarkdown(state.data, null), 'text/markdown');
     } else if (action === 'export-json') {
       downloadFile(`deskpap-backup-${Store.todayIso()}.json`, JSON.stringify(state.data, null, 2), 'application/json');
+    } else if (action === 'copy-standup') {
+      const targetDate = state.view === 'today' ? state.activeDate : Store.todayIso();
+      const report = Store.toStandupReport(state.data, targetDate, activeProjectId());
+      navigator.clipboard.writeText(report).then(
+        () => showToast('Standup report copied'),
+        () => showToast('Clipboard permission denied')
+      );
+    } else if (action === 'open-add-link') {
+      if (activeProjectId() === 'all') { showToast('Select a project first'); return; }
+      state.modal = 'add-link';
+      render();
+      setTimeout(() => document.getElementById('link-title-input')?.focus(), 20);
+    } else if (action === 'fill-current-tab') {
+      if (chrome.tabs && chrome.tabs.query) {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tab && Store.isSafeHttpUrl(tab.url)) {
+          const titleInp = document.getElementById('link-title-input');
+          const urlInp = document.getElementById('link-url-input');
+          if (titleInp && !titleInp.value.trim()) titleInp.value = (tab.title || '').slice(0, 36);
+          if (urlInp) urlInp.value = tab.url;
+        } else {
+          showToast('Active tab has no http(s) URL');
+        }
+      }
+    } else if (action === 'save-project-link') {
+      const curProj = activeProjectId() !== 'all' ? state.data.projects.find((p) => p.id === activeProjectId()) : null;
+      if (!curProj) { state.modal = null; render(); return; }
+      curProj.links = Array.isArray(curProj.links) ? curProj.links : [];
+      if (curProj.links.length >= 8) { showToast('Max 8 links per project'); return; }
+      const rawTitle = (document.getElementById('link-title-input')?.value || '').trim().slice(0, 36);
+      let rawUrl = (document.getElementById('link-url-input')?.value || '').trim();
+      if (rawUrl && !/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(rawUrl)) rawUrl = `https://${rawUrl}`;
+      const cleanUrl = safeUrl(rawUrl);
+      if (!cleanUrl) { showToast('Enter a valid http(s) URL'); return; }
+      let fallbackHost = 'Link';
+      try { fallbackHost = new URL(cleanUrl).hostname.slice(0, 36); } catch (err) {}
+      curProj.links.push({ id: Store.makeId('lnk'), title: rawTitle || fallbackHost, url: cleanUrl });
+      curProj.updatedAt = Date.now();
+      state.modal = null;
+      scheduleSaveAndSync();
+      render();
+      showToast('Project link pinned');
+    } else if (action === 'del-project-link') {
+      const proj = state.data.projects.find((p) => p.id === el.dataset.project);
+      if (proj && Array.isArray(proj.links)) {
+        proj.links = proj.links.filter((l) => l.id !== el.dataset.link);
+        proj.updatedAt = Date.now();
+        scheduleSaveAndSync();
+        render();
+      }
+    } else if (action === 'open-templates') {
+      state.modal = 'templates';
+      render();
+      setTimeout(() => document.getElementById('tpl-name-input')?.focus(), 20);
+    } else if (action === 'create-template') {
+      const name = (document.getElementById('tpl-name-input')?.value || '').trim().slice(0, 36);
+      const items = (document.getElementById('tpl-items-input')?.value || '')
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 25);
+      if (!name || !items.length) { showToast('Enter template name and at least 1 item'); return; }
+      state.data.templates = Array.isArray(state.data.templates) ? state.data.templates : [];
+      state.data.templates.unshift({ id: Store.makeId('tpl'), name, items, updatedAt: Date.now() });
+      state.data.templates = state.data.templates.slice(0, 24);
+      scheduleSaveAndSync();
+      render();
+      showToast('Template saved');
+    } else if (action === 'insert-template') {
+      const tpl = (state.data.templates || []).find((t) => t.id === el.dataset.tpl);
+      if (!tpl || !tpl.items.length) return;
+      const pid = activeProjectId() !== 'all' ? activeProjectId() : 'general';
+      const targetDate = state.view === 'today' ? state.activeDate : Store.todayIso();
+      state.data.notes.unshift({
+        id: Store.makeId('n'),
+        projectId: pid,
+        section: 'daily',
+        date: targetDate,
+        title: tpl.name,
+        blocks: tpl.items.map((text) => ({
+          id: Store.makeId('b'), type: 'todo', text, done: false, priority: false, kind: 'idea', lang: 'text'
+        })),
+        tags: [],
+        sourceUrl: null,
+        pinned: false,
+        archived: false,
+        updatedAt: Date.now()
+      });
+      state.modal = null;
+      scheduleSaveAndSync();
+      render();
+      showToast(`Inserted "${tpl.name}"`);
+    } else if (action === 'del-template') {
+      state.data.templates = (state.data.templates || []).filter((t) => t.id !== el.dataset.tpl);
+      state.data.deletedTemplateIds = state.data.deletedTemplateIds || {};
+      state.data.deletedTemplateIds[el.dataset.tpl] = Date.now();
+      scheduleSaveAndSync();
+      render();
+    } else if (action === 'save-note-template') {
+      const note = state.data.notes.find((n) => n.id === noteId);
+      if (!note) return;
+      const items = note.blocks.filter((b) => b.type === 'todo' && b.text.trim()).map((b) => b.text.trim()).slice(0, 25);
+      if (!items.length) { showToast('Checklist has no todos'); return; }
+      const proj = Store.getProjectById(state.data, note.projectId);
+      const name = (note.title || `${proj.name} Checklist`).trim().slice(0, 36);
+      state.data.templates = Array.isArray(state.data.templates) ? state.data.templates : [];
+      state.data.templates.unshift({ id: Store.makeId('tpl'), name, items, updatedAt: Date.now() });
+      state.data.templates = state.data.templates.slice(0, 24);
+      scheduleSaveAndSync();
+      showToast(`Saved template "${name}"`);
+    } else if (action === 'toggle-priority') {
+      const note = state.data.notes.find((n) => n.id === noteId);
+      const blk = note && note.blocks.find((b) => b.id === blockId);
+      if (blk) {
+        blk.priority = !blk.priority;
+        note.updatedAt = Date.now();
+        scheduleSaveAndSync();
+        render();
+      }
+    } else if (action === 'unarchive-note') {
+      const note = state.data.notes.find((n) => n.id === noteId);
+      if (note) {
+        note.archived = false;
+        note.updatedAt = Date.now();
+        scheduleSaveAndSync();
+        render();
+        showToast('Note restored');
+      }
+    } else if (action === 'archive-done') {
+      const count = Store.archiveCompleted(state.data, Store.todayIso());
+      if (count > 0) {
+        scheduleSaveAndSync();
+        render();
+        showToast(`Archived ${count} completed note${count === 1 ? '' : 's'}`);
+      } else {
+        showToast('No completed past notes to archive');
+      }
     }
   });
 
@@ -1323,6 +1578,31 @@
     if (el.id === 'new-proj-name' && e.key === 'Enter') {
       e.preventDefault();
       createProject(el.value, state.newProjColor);
+    } else if (el.id === 'tpl-name-input' && e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById('tpl-items-input')?.focus();
+    } else if ((el.id === 'link-title-input' || el.id === 'link-url-input') && e.key === 'Enter') {
+      e.preventDefault();
+      root.querySelector('[data-action="save-project-link"]')?.click();
+    } else if (el.dataset && el.dataset.block && el.dataset.note && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      const note = state.data.notes.find((n) => n.id === el.dataset.note);
+      if (!note) return;
+      const idx = note.blocks.findIndex((b) => b.id === el.dataset.block);
+      const nextIdx = e.key === 'ArrowUp' ? idx - 1 : idx + 1;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= note.blocks.length) return;
+      const selStart = el.selectionStart;
+      const selEnd = el.selectionEnd;
+      const [moved] = note.blocks.splice(idx, 1);
+      note.blocks.splice(nextIdx, 0, moved);
+      note.updatedAt = Date.now();
+      scheduleSaveAndSync();
+      render();
+      const movedEl = document.querySelector(`[data-block-id="${moved.id}"]`);
+      if (movedEl) {
+        movedEl.focus();
+        try { movedEl.setSelectionRange(selStart, selEnd); } catch (err) {}
+      }
     } else if (el.id === 'composer-input' && e.key === 'Enter' && !e.shiftKey && state.composerType !== 'code') {
       e.preventDefault();
       const sel = document.getElementById('composer-project');
@@ -1344,7 +1624,7 @@
       const note = state.data.notes.find((n) => n.id === el.dataset.note);
       if (!note) return;
       const idx = note.blocks.findIndex((b) => b.id === el.dataset.block);
-      const nb = { id: Store.makeId('b'), type: 'todo', text: '', done: false, kind: 'idea', lang: 'text' };
+      const nb = { id: Store.makeId('b'), type: 'todo', text: '', done: false, priority: false, kind: 'idea', lang: 'text' };
       note.blocks.splice(idx + 1, 0, nb);
       note.updatedAt = Date.now();
       scheduleSaveAndSync();

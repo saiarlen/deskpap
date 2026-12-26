@@ -45,6 +45,7 @@
     const today = Store.todayIso();
     const list = [];
     for (const n of data.notes) {
+      if (n.archived) continue;
       if (pid !== 'all' && n.projectId !== pid) continue;
       // Show today's todos and any open todos from the active project
       const isToday = n.date === today;
@@ -55,12 +56,14 @@
             blockId: b.id,
             text: b.text,
             done: b.done,
+            priority: Boolean(b.priority),
             date: n.date,
             projectId: n.projectId
           });
         }
       }
     }
+    list.sort((a, b) => Number(b.priority) - Number(a.priority));
     return list;
   }
 
@@ -94,20 +97,19 @@
   }
 
   let ignoreLocalChange = false;
+  let syncPending = false;
 
   async function saveAndSync() {
     syncState = 'syncing';
     syncLabel = 'Syncing…';
+    syncPending = true;
     ignoreLocalChange = true;
     await Store.saveLocal(data);
     setTimeout(() => { ignoreLocalChange = false; }, 120);
-    // Notify background service worker too so sync survives immediate popup close
-    if (chrome.runtime && chrome.runtime.sendMessage) {
-      chrome.runtime.sendMessage({ type: 'deskpap-sync' }).catch(() => {});
-    }
     Store.syncWithChrome(data)
       .then(({ data: merged }) => {
         data = merged;
+        syncPending = false;
         syncState = 'idle';
         syncLabel = 'Synced';
         const btns = root.querySelectorAll('[data-action="sync-now"]');
@@ -120,10 +122,17 @@
         });
       })
       .catch(() => {
+        syncPending = false;
         syncState = 'error';
         syncLabel = 'Offline';
       });
   }
+
+  window.addEventListener('pagehide', () => {
+    if (syncPending && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ type: 'deskpap-sync' }).catch(() => {});
+    }
+  });
 
   async function quickAdd(rawText) {
     const text = rawText.trim();
@@ -145,11 +154,12 @@
           tags: [],
           sourceUrl: null,
           pinned: false,
+          archived: false,
           updatedAt: now
         };
         data.notes.unshift(target);
       }
-      target.blocks.unshift({ id: Store.makeId('b'), type: 'todo', text, done: false, kind: 'idea', lang: 'text' });
+      target.blocks.unshift({ id: Store.makeId('b'), type: 'todo', text, done: false, priority: false, kind: 'idea', lang: 'text' });
       target.updatedAt = now;
     } else {
       data.notes.unshift({
@@ -158,10 +168,11 @@
         section: 'daily',
         date: today,
         title: '',
-        blocks: [{ id: Store.makeId('b'), type: 'text', text, done: false, kind: 'idea', lang: 'text' }],
+        blocks: [{ id: Store.makeId('b'), type: 'text', text, done: false, priority: false, kind: 'idea', lang: 'text' }],
         tags: [],
         sourceUrl: null,
         pinned: false,
+        archived: false,
         updatedAt: now
       });
     }
@@ -178,6 +189,7 @@
       id: Store.makeId('p'),
       name,
       color: Store.PROJECT_COLORS[data.projects.length % Store.PROJECT_COLORS.length],
+      links: [],
       updatedAt: Date.now()
     };
     data.projects.push(proj);
@@ -273,10 +285,10 @@
             ${todos.length ? todos.map((t) => {
               const p = Store.getProjectById(data, t.projectId);
               return `
-                <label class="popup-todo ${t.done ? 'done' : ''}">
+                <label class="popup-todo ${t.done ? 'done' : ''} ${t.priority ? 'is-priority' : ''}">
                   <input type="checkbox" class="checkbox" style="width:17px;height:17px;margin-top:1px" data-action="toggle" data-note="${t.noteId}" data-block="${t.blockId}" ${t.done ? 'checked' : ''}>
                   <span class="popup-todo-body">
-                    <span class="popup-todo-text">${esc(t.text)}</span>
+                    <span class="popup-todo-text">${t.priority && !t.done ? '<span style="color:var(--warn);font-weight:var(--fw-bold);margin-right:4px">!</span>' : ''}${esc(t.text)}</span>
                     ${pid === 'all' || t.date !== today ? `
                       <span class="popup-todo-meta">
                         <span class="proj-dot" style="width:6px;height:6px;background:${esc(p.color)}"></span>

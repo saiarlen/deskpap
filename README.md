@@ -1,18 +1,33 @@
 # deskpap
 
-A lightweight, zero-dependency Chrome extension (Manifest V3) built to replace your physical office notebook — with a tactile **Kindle Paper & Kindle Dark** UI, **Daily spreads**, **Projects**, **office-to-home Hand-off**, and **hybrid Google Sync**.
+**A tactile Kindle-style developer notebook, daily checklist, and office-to-home hand-off tool inside Chrome.**  
+Never lose track of dev notes, bug points, code snippets, or unfinished todos between your office desk and home machine. Zero bloat (~50 KB), zero ads, zero tracking.
 
-## Features
-- **Three Switchable Views (Vice Versa):**
-  - **Popup (`400×560`):** Instant quick capture, scrollable Project Switcher chips with sticky `+`, filtered checklist, live Sync button, and 1-click view switchers.
-  - **Pin Panel (Side Panel):** Stays pinned beside your code/docs (`Cmd+Shift+K` on Mac / `Alt+Shift+D` on Windows/Linux) with **Today**, **Projects**, and **All Notes** tabs.
-  - **Full Desk (`>= 780px`):** Responsive 2-column notebook workspace with project sidebar, open-todo badges, search, and full editor.
-  - **Toolbar Icon Preference:** Choose in Settings whether clicking Chrome's toolbar icon opens **Popup** or **Pin Panel**.
-- **Kindle E-Ink Design:** Soft paper-elevation shadows, ruled note lines, left margin rule, **Kindle Light** & **Kindle Dark** themes, and 5 ink accents (**Kindle Ink B&W**, **Indigo**, **Sage**, **Terracotta**, **Amber**).
-- **Blocks & Organization:** Interactive checklists, notes, code snippets with 1-click copy, callouts (`idea` / `bug` / `reminder`), `#tags`, and auto carry-over for unfinished todos.
-- **Office → Home Hand-off:** Use **Wrap Up** before leaving the office to save a *"Where I left off"* summary and optional open tabs.
+[![Install on Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install%20deskpap-1d6f63?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/deskpap/mdlapceahcngneoideaiejoaeedlnpfg)
 
-## Install (Load Unpacked)
+---
+
+## Why deskpap?
+- **Three Switchable Views:** Jump seamlessly between **Popup (`400×560`)**, **Pinned Side Panel** beside your code/PRs (`Cmd+Shift+K` on Mac / `Alt+Shift+D` on Windows/Linux), and **Full Desk** (`>= 780px` 2-column workspace). Choose in Settings whether the toolbar icon opens Popup or Side Panel.
+- **Kindle Paper & Kindle Dark UI:** Ruled paper sheets, red margin line, soft elevation shadows, crisp corners, and 5 ink accents (**Kindle Ink B&W**, **Indigo**, **Sage**, **Terracotta**, **Amber**).
+- **Automatic Chrome Google Sync:** Uses your signed-in Chrome profile immediately with zero API keys or setup. Optional one-click **Google Drive (`appDataFolder`)** backup also supported.
+- **Built for Developers:** Interactive checklists, syntax-clean **Code Snippets** (1-click copy), labeled **Callouts** (`idea` / `bug` / `reminder`), `#tags`, right-click web clipper, and `.md`/`.json` export.
+
+## What's New in v1.1.0
+- **1-Click Standup / EOD Report:** Click **Standup** on Today (or inside **Wrap Up**) to copy a formatted Markdown summary grouped by *Done*, *Next* (`[!]` priorities first), and *Blockers / Bugs*.
+- **Project Quick-Links:** Pin up to 8 repo, Jira, staging, or PR URLs per project (`+ Link` with instant *Use current browser tab*).
+- **Checklist Templates:** Save any reusable checklist (`Save tpl`) or insert stock templates (**PR Review**, **Deploy Check**) in one click.
+- **Priority (`!`) & Keyboard Reordering:** Flag urgent todos with `!` (pinned to the top in Popup too) and reorder blocks anytime with `Alt + ↑ / ↓`.
+- **Archive Completed Notes:** Clean up past finished checklists via **Settings → Archive Done**, browse/restore under **All Notes → Archived**, and keep active/pinned notes prioritized in sync.
+
+---
+
+## Install
+
+### Option 1 — Chrome Web Store (Recommended)
+[**Add deskpap to Chrome**](https://chromewebstore.google.com/detail/deskpap/mdlapceahcngneoideaiejoaeedlnpfg) — automatic updates and zero configuration.
+
+### Option 2 — Load Unpacked (From Source)
 1. Clone this repository:
    ```bash
    git clone https://github.com/saiarlen/deskpap.git
@@ -20,18 +35,18 @@ A lightweight, zero-dependency Chrome extension (Manifest V3) built to replace y
 2. Open `chrome://extensions` in Chrome and enable **Developer mode**.
 3. Click **Load unpacked** and select the cloned `deskpap` folder.
 
-## Google Sync
-- **Automatic Chrome Google Account Sync (Active immediately):** Uses your signed-in Chrome profile with zero keys or setup, merging notes, projects, hand-offs, and settings across office and home (~100 KB quota).
-- **One-Click Google Drive Backup (Optional, Unlimited):** Uses Chrome's native `chrome.identity.getAuthToken` (`Continue with Google`). For unpublished unpacked extensions, add an `oauth2.client_id` block to `manifest.json` once if you want Drive `appDataFolder` backups:
-  ```json
-  "oauth2": {
-    "client_id": "YOUR_CHROME_APP_CLIENT_ID.apps.googleusercontent.com",
-    "scopes": ["https://www.googleapis.com/auth/drive.appdata"]
-  }
-  ```
+---
 
-## Shortcuts
-- `Cmd/Ctrl + K` — Instant search across all notes, todos, code, and `#tags`.
-- `Enter` in quick composer — Add todo/note to the active project.
-- `Enter` inside a todo — Adds the next todo underneath; `Backspace` on an empty todo removes it.
-- Right-click selected text on any page → *Save note to deskpap* or *Add as todo in deskpap*.
+## Keyboard Shortcuts & Tips
+- `Cmd/Ctrl + K` — Instant search across notes, todos, code, `#tags`, and archived entries.
+- `Cmd+Shift+K` (Mac) / `Alt+Shift+D` (Win/Linux) — Open the pinned Side Panel.
+- `Enter` in quick composer — Add todo/note directly to the active project.
+- `Enter` inside a todo — Insert next todo below; `Backspace` on an empty todo removes it.
+- `Alt + ↑ / ↓` inside any block — Move block up or down while preserving cursor position.
+- **Right-click selected text on any page** → *Save note to deskpap* or *Add as todo in deskpap*.
+- **Wrap Up Session** — Save a *"Where I left off"* note + open browser tabs before leaving work.
+
+## Google Sync & Privacy
+- **Automatic Google Account Sync:** Active immediately via Chrome Sync (prioritizes active & pinned notes within Chrome's quota).
+- **Optional Google Drive Backup:** Uses Chrome's native `chrome.identity.getAuthToken` (`Continue with Google`). For unpacked local builds, add an `oauth2.client_id` block in `manifest.json` if you want Drive `appDataFolder` sync.
+- Your notes stay strictly in your own browser storage and Google account — see [PRIVACY.md](./PRIVACY.md).

@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "deskpap",
   "short_name": "deskpap",
-  "version": "1.0.0",
-  "description": "Lightweight tactile developer notebook with daily spreads, todos, office-to-home hand-off, and hybrid Google sync.",
+  "version": "1.1.0",
+  "description": "Tactile Kindle-style developer notebook & checklist with projects, standup export, office-to-home hand-off & automatic Google Sync.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",

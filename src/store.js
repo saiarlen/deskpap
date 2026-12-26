@@ -1,4 +1,4 @@
-/* deskpap Hybrid Store v2: offline-first local cache + chunked chrome.storage.sync + projects + Drive merge */
+/* deskpap Hybrid Store v1.1: local cache + chunked Chrome Sync + projects/links + templates + priority + archive */
 (function (global) {
   'use strict';
 
@@ -21,6 +21,10 @@
     return encoder.encode(str).length;
   }
 
+  function isSafeHttpUrl(raw) {
+    return /^https?:\/\//i.test(String(raw || '').trim());
+  }
+
   function todayIso(offsetDays = 0) {
     const d = new Date();
     if (offsetDays) d.setDate(d.getDate() + offsetDays);
@@ -35,10 +39,26 @@
   }
 
   function defaultProjects() {
-    const now = Date.now();
     return [
-      { id: 'general', name: 'General', color: '#4f46e5', updatedAt: now },
-      { id: 'work', name: 'Work', color: '#0f766e', updatedAt: now }
+      { id: 'general', name: 'General', color: '#1c1b19', links: [], updatedAt: 1 },
+      { id: 'work', name: 'Work', color: '#1d6f63', links: [], updatedAt: 1 }
+    ];
+  }
+
+  function defaultTemplates() {
+    return [
+      {
+        id: 'tpl_pr',
+        name: 'PR Review',
+        items: ['Verify edge cases & error handling', 'Run tests locally', 'Check diff for secrets or debug logs'],
+        updatedAt: 1
+      },
+      {
+        id: 'tpl_deploy',
+        name: 'Deploy Check',
+        items: ['Confirm env variables & migrations', 'Smoke test staging build', 'Monitor error logs after rollout'],
+        updatedAt: 1
+      }
     ];
   }
 
@@ -46,7 +66,7 @@
     const now = Date.now();
     const today = todayIso();
     return {
-      version: 2,
+      version: 3,
       settings: {
         theme: 'paper',
         accent: 'indigo',
@@ -57,6 +77,8 @@
       },
       projects: defaultProjects(),
       deletedProjectIds: {},
+      templates: defaultTemplates(),
+      deletedTemplateIds: {},
       handoff: {
         note: '',
         updatedAt: null,
@@ -71,13 +93,14 @@
           date: today,
           title: 'Welcome to deskpap',
           blocks: [
-            { id: makeId('b'), type: 'todo', text: 'Create a project for what you are building right now', done: false, kind: 'idea', lang: 'text' },
-            { id: makeId('b'), type: 'todo', text: 'Click Wrap Up before leaving office to hand off to home', done: false, kind: 'idea', lang: 'text' },
-            { id: makeId('b'), type: 'callout', kind: 'idea', text: 'Your notes sync automatically with your Chrome Google Account — zero setup required.', done: false, lang: 'text' }
+            { id: makeId('b'), type: 'todo', text: 'Create a project and pin your repo/staging links', done: false, priority: false, kind: 'idea', lang: 'text' },
+            { id: makeId('b'), type: 'todo', text: 'Click Wrap Up before leaving office to hand off to home', done: false, priority: false, kind: 'idea', lang: 'text' },
+            { id: makeId('b'), type: 'callout', kind: 'idea', text: 'Your notes sync automatically with your Chrome Google Account — zero setup required.', done: false, priority: false, lang: 'text' }
           ],
           tags: ['start'],
           sourceUrl: null,
           pinned: true,
+          archived: false,
           updatedAt: now
         }
       ],
@@ -90,6 +113,20 @@
         syncTrimmed: false
       }
     };
+  }
+
+  function normalizeLinks(rawLinks) {
+    if (!Array.isArray(rawLinks)) return [];
+    const out = [];
+    for (const l of rawLinks) {
+      if (!l || typeof l !== 'object') continue;
+      const url = String(l.url || '').trim();
+      if (!isSafeHttpUrl(url)) continue;
+      const title = String(l.title || '').trim().slice(0, 36) || url.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 28);
+      out.push({ id: String(l.id || makeId('l')), title, url });
+      if (out.length >= 8) break;
+    }
+    return out;
   }
 
   function normalizeProjects(rawProjects) {
@@ -105,10 +142,31 @@
       seen.add(id);
       const name = String(p.name || '').trim().slice(0, 32) || 'Untitled';
       const color = /^#[0-9a-f]{3,8}$/i.test(p.color || '') ? p.color : PROJECT_COLORS[list.length % PROJECT_COLORS.length];
-      list.push({ id, name, color, updatedAt: Number(p.updatedAt) || 0 });
+      list.push({ id, name, color, links: normalizeLinks(p.links), updatedAt: Number(p.updatedAt) || 0 });
     }
     if (!seen.has('general')) {
-      list.unshift({ id: 'general', name: 'General', color: '#4f46e5', updatedAt: 0 });
+      list.unshift({ id: 'general', name: 'General', color: '#1c1b19', links: [], updatedAt: 0 });
+    }
+    return list;
+  }
+
+  function normalizeTemplates(rawTemplates) {
+    if (rawTemplates === undefined) return defaultTemplates();
+    if (!Array.isArray(rawTemplates)) return [];
+    const seen = new Set();
+    const list = [];
+    for (const t of rawTemplates) {
+      if (!t || typeof t !== 'object') continue;
+      const id = String(t.id || '').trim() || makeId('tpl');
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const name = String(t.name || '').trim().slice(0, 36) || 'Template';
+      const items = Array.isArray(t.items)
+        ? t.items.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 25)
+        : [];
+      if (items.length) {
+        list.push({ id, name, items, updatedAt: Number(t.updatedAt) || 0 });
+      }
     }
     return list;
   }
@@ -121,9 +179,10 @@
 
     const projects = normalizeProjects(raw.projects);
     const validProjectIds = new Set(projects.map((p) => p.id));
+    const templates = normalizeTemplates(raw.templates);
 
     const merged = {
-      version: 2,
+      version: 3,
       settings: {
         theme: rawSettings.theme === 'obsidian' ? 'obsidian' : 'paper',
         accent: ['indigo', 'sage', 'terra', 'amber', 'mono'].includes(rawSettings.accent) ? rawSettings.accent : 'indigo',
@@ -137,10 +196,17 @@
       },
       projects,
       deletedProjectIds: raw.deletedProjectIds && typeof raw.deletedProjectIds === 'object' ? Object.assign({}, raw.deletedProjectIds) : {},
+      templates,
+      deletedTemplateIds: raw.deletedTemplateIds && typeof raw.deletedTemplateIds === 'object' ? Object.assign({}, raw.deletedTemplateIds) : {},
       handoff: {
         note: typeof rawHandoff.note === 'string' ? rawHandoff.note : '',
         updatedAt: Number(rawHandoff.updatedAt) || null,
-        savedTabs: Array.isArray(rawHandoff.savedTabs) ? rawHandoff.savedTabs : [],
+        savedTabs: Array.isArray(rawHandoff.savedTabs)
+          ? rawHandoff.savedTabs
+              .filter((t) => t && isSafeHttpUrl(t.url))
+              .slice(0, 6)
+              .map((t) => ({ title: String(t.title || '').slice(0, 64), url: String(t.url).trim() }))
+          : [],
         dismissedAt: Number(rawHandoff.dismissedAt) || null
       },
       notes: Array.isArray(raw.notes) ? raw.notes : [],
@@ -154,7 +220,6 @@
       }
     };
 
-    // Migrate & normalize notes seamlessly
     merged.notes = merged.notes.map((n) => {
       const legacySection = ['daily', 'projects', 'bugs', 'scratch'].includes(n.section) ? n.section : 'daily';
       const fallbackProject = legacySection === 'projects' && validProjectIds.has('work') ? 'work' : 'general';
@@ -174,23 +239,23 @@
           type: ['todo', 'text', 'code', 'callout'].includes(b.type) ? b.type : 'text',
           text: typeof b.text === 'string' ? b.text : '',
           done: Boolean(b.done),
+          priority: Boolean(b.priority),
           kind: ['idea', 'bug', 'reminder'].includes(b.kind) ? b.kind : 'idea',
           lang: typeof b.lang === 'string' ? b.lang : 'text'
         })) : [],
         tags: [...new Set(tags)],
-        sourceUrl: n.sourceUrl || null,
+        sourceUrl: isSafeHttpUrl(n.sourceUrl) ? String(n.sourceUrl).trim() : null,
         pinned: Boolean(n.pinned),
+        archived: Boolean(n.archived),
         updatedAt: Number(n.updatedAt) || 0
       };
     });
 
-    // Prune old tombstones
     const cutoff = Date.now() - TOMBSTONE_TTL_MS;
-    for (const id of Object.keys(merged.deletedIds)) {
-      if ((Number(merged.deletedIds[id]) || 0) < cutoff) delete merged.deletedIds[id];
-    }
-    for (const id of Object.keys(merged.deletedProjectIds)) {
-      if ((Number(merged.deletedProjectIds[id]) || 0) < cutoff) delete merged.deletedProjectIds[id];
+    for (const mapObj of [merged.deletedIds, merged.deletedProjectIds, merged.deletedTemplateIds]) {
+      for (const id of Object.keys(mapObj)) {
+        if ((Number(mapObj[id]) || 0) < cutoff) delete mapObj[id];
+      }
     }
     return merged;
   }
@@ -199,7 +264,6 @@
     const local = normalizeData(localRaw);
     const remote = normalizeData(remoteRaw);
 
-    // Merge project tombstones & projects
     const deletedProjectIds = {};
     for (const id of new Set([...Object.keys(local.deletedProjectIds), ...Object.keys(remote.deletedProjectIds)])) {
       deletedProjectIds[id] = Math.max(Number(local.deletedProjectIds[id]) || 0, Number(remote.deletedProjectIds[id]) || 0);
@@ -220,7 +284,25 @@
       projects.push(p);
     }
 
-    // Merge note tombstones & notes
+    const deletedTemplateIds = {};
+    for (const id of new Set([...Object.keys(local.deletedTemplateIds), ...Object.keys(remote.deletedTemplateIds)])) {
+      deletedTemplateIds[id] = Math.max(Number(local.deletedTemplateIds[id]) || 0, Number(remote.deletedTemplateIds[id]) || 0);
+    }
+    const tplMap = new Map();
+    for (const t of local.templates) tplMap.set(t.id, t);
+    for (const r of remote.templates) {
+      const ex = tplMap.get(r.id);
+      if (!ex || (Number(r.updatedAt) || 0) > (Number(ex.updatedAt) || 0)) {
+        tplMap.set(r.id, r);
+      }
+    }
+    const templates = [];
+    for (const t of tplMap.values()) {
+      const delTs = deletedTemplateIds[t.id] || 0;
+      if (delTs >= (Number(t.updatedAt) || 0)) continue;
+      templates.push(t);
+    }
+
     const deletedIds = {};
     for (const id of new Set([...Object.keys(local.deletedIds), ...Object.keys(remote.deletedIds)])) {
       deletedIds[id] = Math.max(Number(local.deletedIds[id]) || 0, Number(remote.deletedIds[id]) || 0);
@@ -262,10 +344,12 @@
       : Object.assign({}, remote.settings, local.settings);
 
     return normalizeData({
-      version: 2,
+      version: 3,
       settings: mergedSettings,
       projects,
       deletedProjectIds,
+      templates,
+      deletedTemplateIds,
       handoff,
       notes,
       deletedIds,
@@ -283,22 +367,38 @@
     const bytes = encoder.encode(str);
     const chunks = [];
     let offset = 0;
+    const itemLimit = 7600; // Leave headroom for key prefix + quotes under Chrome's 8,192 byte item cap
     while (offset < bytes.length) {
       let end = Math.min(offset + maxBytes, bytes.length);
-      if (end < bytes.length) {
-        while (end > offset && (bytes[end] & 0b11000000) === 0b10000000) {
-          end--;
+      let pushed = false;
+      while (end > offset) {
+        if (end < bytes.length) {
+          while (end > offset && (bytes[end] & 0b11000000) === 0b10000000) {
+            end--;
+          }
         }
+        const candidate = decoder.decode(bytes.subarray(offset, end));
+        if (byteLength(JSON.stringify(candidate)) <= itemLimit) {
+          chunks.push(candidate);
+          offset = end;
+          pushed = true;
+          break;
+        }
+        // Shrink proportionally if JSON escaping expanded the byte size past Chrome's item limit
+        const excessRatio = itemLimit / byteLength(JSON.stringify(candidate));
+        end = Math.max(offset + 1, offset + Math.floor((end - offset) * excessRatio * 0.92));
       }
-      chunks.push(decoder.decode(bytes.subarray(offset, end)));
-      offset = end;
+      if (!pushed) {
+        // Fallback guard if a single scalar could not fit (cannot occur within 7600 bytes)
+        offset++;
+      }
     }
     return chunks;
   }
 
   function buildSyncPayload(data) {
     const basePayload = {
-      version: 2,
+      version: 3,
       settings: {
         theme: data.settings.theme,
         accent: data.settings.accent,
@@ -309,6 +409,8 @@
       },
       projects: data.projects,
       deletedProjectIds: data.deletedProjectIds,
+      templates: data.templates,
+      deletedTemplateIds: data.deletedTemplateIds,
       handoff: data.handoff,
       deletedIds: data.deletedIds,
       notes: data.notes,
@@ -320,7 +422,9 @@
 
     if (byteLength(json) > MAX_SYNC_TOTAL_BYTES) {
       trimmed = true;
+      // Prioritize active (non-archived) -> pinned -> newest
       const prioritized = [...data.notes].sort((a, b) => {
+        if (Boolean(a.archived) !== Boolean(b.archived)) return a.archived ? 1 : -1;
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
         return (b.updatedAt || 0) - (a.updatedAt || 0);
       });
@@ -341,10 +445,13 @@
     return { json, trimmed };
   }
 
+  let syncChain = Promise.resolve();
+
   const Store = {
     PROJECT_COLORS,
     todayIso,
     makeId,
+    isSafeHttpUrl,
     defaultData,
     normalizeData,
     mergeStates,
@@ -416,7 +523,11 @@
         if (typeof chunkRes[`${SYNC_CHUNK_PREFIX}${i}`] !== 'string') return null;
         parts.push(chunkRes[`${SYNC_CHUNK_PREFIX}${i}`]);
       }
-      return normalizeData(JSON.parse(parts.join('')));
+      try {
+        return normalizeData(JSON.parse(parts.join('')));
+      } catch (e) {
+        return null;
+      }
     },
 
     async getChromeSyncUsage() {
@@ -425,28 +536,84 @@
       }
       return new Promise((resolve) => {
         chrome.storage.sync.getBytesInUse(null, (bytes) => {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            resolve({ used: 0, max: 102400 });
+            return;
+          }
           resolve({ used: bytes || 0, max: 102400 });
         });
       });
     },
 
-    async syncWithChrome(currentData) {
-      const remote = await this.pullChromeSync();
-      const merged = remote ? mergeStates(currentData, remote) : currentData;
-      const pushRes = await this.pushChromeSync(merged);
-      return { data: merged, pushRes };
+    syncWithChrome(currentData) {
+      const run = syncChain.then(async () => {
+        const remote = await this.pullChromeSync();
+        const merged = remote ? mergeStates(currentData, remote) : currentData;
+        const pushRes = await this.pushChromeSync(merged);
+        return { data: merged, pushRes };
+      });
+      syncChain = run.catch(() => {});
+      return run;
     },
 
     getProjectById(data, id) {
-      return (data.projects || []).find((p) => p.id === id) || (data.projects && data.projects[0]) || { id: 'general', name: 'General', color: '#4f46e5' };
+      return (data.projects || []).find((p) => p.id === id) || (data.projects && data.projects[0]) || { id: 'general', name: 'General', color: '#1c1b19', links: [] };
     },
 
     getProjectOpenTodos(data, projectId) {
       let count = 0;
       for (const n of data.notes) {
+        if (n.archived) continue;
         if (projectId !== 'all' && n.projectId !== projectId) continue;
         for (const b of n.blocks) {
           if (b.type === 'todo' && !b.done && b.text.trim()) count++;
+        }
+      }
+      return count;
+    },
+
+    toStandupReport(data, date = todayIso(), projectId = 'all') {
+      const done = [];
+      const nextPriority = [];
+      const nextNormal = [];
+      const bugs = [];
+      for (const n of data.notes) {
+        if (n.archived || n.date !== date) continue;
+        if (projectId !== 'all' && n.projectId !== projectId) continue;
+        const proj = this.getProjectById(data, n.projectId);
+        const prefix = projectId === 'all' ? `[${proj.name}] ` : '';
+        for (const b of n.blocks) {
+          const txt = (b.text || '').trim();
+          if (!txt) continue;
+          if (b.type === 'todo') {
+            if (b.done) done.push(`- ${prefix}${txt}`);
+            else if (b.priority) nextPriority.push(`- ${prefix}[!] ${txt}`);
+            else nextNormal.push(`- ${prefix}${txt}`);
+          } else if (b.type === 'callout' && b.kind === 'bug') {
+            bugs.push(`- ${prefix}${txt}`);
+          }
+        }
+      }
+      const next = [...nextPriority, ...nextNormal];
+      const lines = [`**Standup / EOD (${date})**`];
+      lines.push('', '**Done:**', ...(done.length ? done : ['- (none yet)']));
+      lines.push('', '**Next:**', ...(next.length ? next : ['- (all clear)']));
+      if (bugs.length) lines.push('', '**Blockers / Bugs:**', ...bugs);
+      return lines.join('\n');
+    },
+
+    archiveCompleted(data, today = todayIso()) {
+      const now = Date.now();
+      let count = 0;
+      for (const n of data.notes) {
+        if (n.archived || n.pinned) continue;
+        if (n.date >= today) continue;
+        const todos = n.blocks.filter((b) => b.type === 'todo' && b.text.trim());
+        const hasOther = n.blocks.some((b) => b.type !== 'todo' && b.text.trim());
+        if (todos.length > 0 && !hasOther && todos.every((b) => b.done)) {
+          n.archived = true;
+          n.updatedAt = now;
+          count++;
         }
       }
       return count;
@@ -459,25 +626,25 @@
         if (data.handoff.savedTabs && data.handoff.savedTabs.length) {
           lines.push('### Saved Tabs');
           data.handoff.savedTabs.forEach((t) => {
-            if (/^https?:\/\//i.test(t.url || '')) lines.push(`- [${t.title || t.url}](${t.url})`);
+            if (isSafeHttpUrl(t.url)) lines.push(`- [${t.title || t.url}](${t.url})`);
           });
           lines.push('');
         }
       }
-      const notes = filterDate ? data.notes.filter((n) => n.date === filterDate) : data.notes;
+      const notes = filterDate ? data.notes.filter((n) => n.date === filterDate && !n.archived) : data.notes;
       if (!notes.length) {
         lines.push('_No notes recorded._');
         return lines.join('\n');
       }
       for (const n of notes) {
         const proj = this.getProjectById(data, n.projectId);
-        lines.push(`## ${n.title || proj.name} (${n.date})`);
+        lines.push(`## ${n.title || proj.name} (${n.date})${n.archived ? ' [Archived]' : ''}`);
         lines.push(`Project: ${proj.name}`);
         if (n.tags.length) lines.push(`Tags: ${n.tags.map((t) => `#${t}`).join(' ')}`);
-        if (n.sourceUrl && /^https?:\/\//i.test(n.sourceUrl)) lines.push(`Source: ${n.sourceUrl}`);
+        if (n.sourceUrl && isSafeHttpUrl(n.sourceUrl)) lines.push(`Source: ${n.sourceUrl}`);
         lines.push('');
         for (const b of n.blocks) {
-          if (b.type === 'todo') lines.push(`- [${b.done ? 'x' : ' '}] ${b.text}`);
+          if (b.type === 'todo') lines.push(`- [${b.done ? 'x' : ' '}] ${b.priority ? '[!] ' : ''}${b.text}`);
           else if (b.type === 'code') lines.push(`\`\`\`${b.lang || ''}`, b.text, '```');
           else if (b.type === 'callout') lines.push(`> **${(b.kind || 'note').toUpperCase()}:** ${b.text}`);
           else lines.push(b.text);
@@ -490,11 +657,11 @@
     getUnfinishedFromPast(data, today = todayIso(), projectId = 'all') {
       const items = [];
       for (const n of data.notes) {
-        if (n.date >= today) continue;
+        if (n.archived || n.date >= today) continue;
         if (projectId !== 'all' && n.projectId !== projectId) continue;
         for (const b of n.blocks) {
           if (b.type === 'todo' && !b.done && b.text.trim()) {
-            items.push({ noteId: n.id, blockId: b.id, text: b.text, fromDate: n.date, projectId: n.projectId });
+            items.push({ noteId: n.id, blockId: b.id, text: b.text, priority: Boolean(b.priority), fromDate: n.date, projectId: n.projectId });
           }
         }
       }
@@ -506,6 +673,7 @@
       let done = 0;
       let notesCount = 0;
       for (const n of data.notes) {
+        if (n.archived) continue;
         if (date && n.date !== date) continue;
         if (projectId !== 'all' && n.projectId !== projectId) continue;
         notesCount++;
