@@ -53,6 +53,8 @@
   let toastTimer = null;
   let remoteSyncPullTimer = null;
   let ignoreStorageEvent = false;
+  let dragInfo = null;
+  const sessionVisibleNotes = new Set();
 
   const root = document.getElementById('app');
 
@@ -290,7 +292,14 @@
       if (state.activeTag && !n.tags.includes(state.activeTag)) return false;
 
       if (state.view === 'today') {
-        if (n.date !== state.activeDate) return false;
+        const today = Store.todayIso();
+        const isTodayDate = n.date === state.activeDate;
+        const hasOpenTodos = state.activeDate === today &&
+          state.data.settings.autoCarryOver &&
+          n.date < today &&
+          n.blocks.some((b) => b.type === 'todo' && !b.done && b.text.trim());
+        const touchedToday = state.activeDate === today && sessionVisibleNotes.has(n.id);
+        if (!isTodayDate && !hasOpenTodos && !touchedToday) return false;
       } else if (state.view === 'pinned') {
         if (!n.pinned) return false;
       } else if (state.view === 'all') {
@@ -319,24 +328,8 @@
     const targetDate = state.view === 'today' ? state.activeDate : Store.todayIso();
 
     if (state.composerType === 'todo') {
-      // Group quick todos cleanly into one card per day+project
-      let card = state.data.notes.find((n) => !n.archived && n.date === targetDate && n.projectId === pid && n.title === 'Checklist');
-      if (!card) {
-        card = {
-          id: Store.makeId('cl'),
-          projectId: pid,
-          section: 'daily',
-          date: targetDate,
-          title: 'Checklist',
-          blocks: [],
-          tags: [],
-          sourceUrl: null,
-          pinned: false,
-          archived: false,
-          updatedAt: now
-        };
-        state.data.notes.unshift(card);
-      }
+      // Group quick todos cleanly into one active Checklist per project
+      const card = Store.getOrCreateChecklist(state.data, pid, targetDate);
       card.blocks.unshift({
         id: Store.makeId('b'),
         type: 'todo',
@@ -422,51 +415,51 @@
     showToast('Project removed (notes moved to General)');
   }
 
-  function carryOverTodos() {
-    const today = Store.todayIso();
-    const past = Store.getUnfinishedFromPast(state.data, today, activeProjectId());
-    if (!past.length) return;
-    const now = Date.now();
-    const pid = activeProjectId() !== 'all' ? activeProjectId() : 'general';
-    state.data.notes.unshift({
-      id: Store.makeId('carry'),
-      projectId: pid,
-      section: 'daily',
-      date: today,
-      title: 'Carried Over',
-      blocks: past.map((p) => ({ id: Store.makeId('b'), type: 'todo', text: p.text, done: false, priority: Boolean(p.priority), kind: 'idea', lang: 'text' })),
-      tags: ['carry-over'],
-      sourceUrl: null,
-      pinned: false,
-      archived: false,
-      updatedAt: now
-    });
-    for (const p of past) {
-      const orig = state.data.notes.find((n) => n.id === p.noteId);
-      if (orig) {
-        const blk = orig.blocks.find((b) => b.id === p.blockId);
-        if (blk) blk.done = true;
-        orig.updatedAt = now;
-      }
-    }
-    state.data.meta.lastCarriedDate = today;
-    state.activeDate = today;
-    state.view = 'today';
+  function moveBlockInNote(note, blockId, targetIdx, focusInfo = null) {
+    if (!note) return false;
+    const idx = note.blocks.findIndex((b) => b.id === blockId);
+    if (idx < 0 || targetIdx < 0 || targetIdx >= note.blocks.length || idx === targetIdx) return false;
+    const [moved] = note.blocks.splice(idx, 1);
+    note.blocks.splice(targetIdx, 0, moved);
+    note.updatedAt = Date.now();
     scheduleSaveAndSync();
     render();
-    showToast(`Moved ${past.length} todo${past.length > 1 ? 's' : ''} to Today`);
+    if (focusInfo) {
+      const movedEl = document.querySelector(`[data-block-id="${moved.id}"]`);
+      if (movedEl) {
+        movedEl.focus();
+        try { movedEl.setSelectionRange(focusInfo.selStart, focusInfo.selEnd); } catch (err) {}
+      }
+    }
+    return true;
   }
 
   function renderNoteCard(note) {
     const proj = Store.getProjectById(state.data, note.projectId);
-    const blocksHtml = note.blocks.map((b) => {
+    const moveProjOptions = state.data.projects
+      .filter((p) => p.id !== note.projectId)
+      .map((p) => `<option value="${p.id}">Move to ${esc(p.name)}</option>`)
+      .join('');
+    const blocksHtml = note.blocks.map((b, bIdx) => {
       if (b.type === 'todo') {
         return `
-          <div class="block-row todo-row ${b.priority ? 'is-priority' : ''}">
+          <div class="block-row todo-row ${b.priority ? 'is-priority' : ''}" data-note="${note.id}" data-block="${b.id}">
+            <span class="todo-drag-handle" draggable="true" data-note="${note.id}" data-block="${b.id}" title="Drag to reorder or drop on a project">⋮⋮</span>
             <input type="checkbox" class="checkbox" data-action="toggle-todo" data-note="${note.id}" data-block="${b.id}" ${b.done ? 'checked' : ''}>
+            ${b.priority && !b.done ? '<span class="todo-prio-mark" title="Priority">!</span>' : ''}
             <textarea rows="1" class="block-text ${b.done ? 'done' : ''}" data-note="${note.id}" data-block="${b.id}" data-block-id="${b.id}" data-type="todo" placeholder="Todo item… (Alt+↑/↓ to reorder)">${esc(b.text)}</textarea>
-            <button class="todo-prio-btn ${b.priority ? 'active' : ''}" title="${b.priority ? 'Clear priority' : 'Mark urgent (!)'}" data-action="toggle-priority" data-note="${note.id}" data-block="${b.id}">!</button>
-            <button class="block-rm" title="Remove" data-action="del-block" data-note="${note.id}" data-block="${b.id}">&times;</button>
+            <div class="todo-row-tools">
+              ${note.blocks.length > 1 ? `
+                <button class="todo-tool-btn" data-action="move-block-up" data-note="${note.id}" data-block="${b.id}" title="Move up (Alt+↑)" ${bIdx === 0 ? 'disabled' : ''}>&uarr;</button>
+                <button class="todo-tool-btn" data-action="move-block-down" data-note="${note.id}" data-block="${b.id}" title="Move down (Alt+↓)" ${bIdx === note.blocks.length - 1 ? 'disabled' : ''}>&darr;</button>` : ''}
+              ${moveProjOptions ? `
+                <select class="todo-move-sel" data-action="move-todo-project" data-note="${note.id}" data-block="${b.id}" title="Move todo to another project" aria-label="Move todo to another project">
+                  <option value="" selected disabled>&nearr;</option>
+                  ${moveProjOptions}
+                </select>` : ''}
+              <button class="todo-tool-btn ${b.priority ? 'active' : ''}" title="${b.priority ? 'Clear priority' : 'Mark urgent (!)'}" data-action="toggle-priority" data-note="${note.id}" data-block="${b.id}">!</button>
+              <button class="todo-tool-btn danger" title="Remove" data-action="del-block" data-note="${note.id}" data-block="${b.id}">&times;</button>
+            </div>
           </div>`;
       }
       if (b.type === 'code') {
@@ -817,7 +810,7 @@
                   </div>
                 </div>
                 <label class="panel-row" style="font-size:var(--fs-sm);font-weight:var(--fw-medium);cursor:pointer">
-                  <span>Prompt to carry over unfinished todos</span>
+                  <span>Keep unfinished todos visible in Today</span>
                   <input type="checkbox" id="setting-carryover" ${s.autoCarryOver ? 'checked' : ''}>
                 </label>
                 <div class="panel-row">
@@ -871,7 +864,17 @@
     const today = Store.todayIso();
     const pid = activeProjectId();
     const notes = getFilteredNotes();
-    const stats = Store.getStats(state.data, { date: state.view === 'today' ? state.activeDate : null, projectId: pid });
+    const stats = state.view === 'today'
+      ? notes.reduce((acc, n) => {
+          for (const b of n.blocks) {
+            if (b.type === 'todo' && b.text.trim()) {
+              acc.total++;
+              if (b.done) acc.done++;
+            }
+          }
+          return acc;
+        }, { total: 0, done: 0 })
+      : Store.getStats(state.data, { date: null, projectId: pid });
     const pct = stats.total ? Math.round((stats.done / stats.total) * 100) : 0;
     const themeIcon = state.data.settings.theme === 'obsidian' ? ICONS.sun : ICONS.moon;
 
@@ -915,16 +918,7 @@
           </div>` : ''}
       </section>` : '';
 
-    const pastPending = state.data.settings.autoCarryOver && state.view === 'today' && state.activeDate === today
-      ? Store.getUnfinishedFromPast(state.data, today, pid)
-      : [];
-    const carryHtml = pastPending.length ? `
-      <section class="callout-banner warn">
-        <div class="callout-banner-head">
-          <span class="callout-banner-title">${pastPending.length} unfinished todo${pastPending.length > 1 ? 's' : ''} from earlier</span>
-          <button class="btn btn-xs btn-soft" data-action="carry-over">Move to Today</button>
-        </div>
-      </section>` : '';
+    const carryHtml = '';
 
     // Main Content by View
     let mainBody = '';
@@ -1168,6 +1162,19 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function upsertTemplate(name, items) {
+    state.data.templates = Array.isArray(state.data.templates) ? state.data.templates : [];
+    const existing = state.data.templates.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    if (existing) {
+      existing.name = name;
+      existing.items = items;
+      existing.updatedAt = Date.now();
+    } else {
+      state.data.templates.unshift({ id: Store.makeId('tpl'), name, items, updatedAt: Date.now() });
+      state.data.templates = state.data.templates.slice(0, 24);
+    }
+  }
+
   root.addEventListener('click', async (e) => {
     if (e.target.id === 'modal-backdrop') {
       state.modal = null;
@@ -1337,12 +1344,11 @@
       state.data.handoff.dismissedAt = state.data.handoff.updatedAt;
       scheduleSaveAndSync();
       render();
-    } else if (action === 'carry-over') {
-      carryOverTodos();
     } else if (action === 'toggle-pin') {
       const note = state.data.notes.find((n) => n.id === noteId);
       if (note) { note.pinned = !note.pinned; note.updatedAt = Date.now(); scheduleSaveAndSync(); render(); }
     } else if (action === 'del-note') {
+      sessionVisibleNotes.delete(noteId);
       state.data.notes = state.data.notes.filter((n) => n.id !== noteId);
       state.data.deletedIds[noteId] = Date.now();
       scheduleSaveAndSync();
@@ -1491,9 +1497,7 @@
         .filter(Boolean)
         .slice(0, 25);
       if (!name || !items.length) { showToast('Enter template name and at least 1 item'); return; }
-      state.data.templates = Array.isArray(state.data.templates) ? state.data.templates : [];
-      state.data.templates.unshift({ id: Store.makeId('tpl'), name, items, updatedAt: Date.now() });
-      state.data.templates = state.data.templates.slice(0, 24);
+      upsertTemplate(name, items);
       scheduleSaveAndSync();
       render();
       showToast('Template saved');
@@ -1534,11 +1538,16 @@
       if (!items.length) { showToast('Checklist has no todos'); return; }
       const proj = Store.getProjectById(state.data, note.projectId);
       const name = (note.title || `${proj.name} Checklist`).trim().slice(0, 36);
-      state.data.templates = Array.isArray(state.data.templates) ? state.data.templates : [];
-      state.data.templates.unshift({ id: Store.makeId('tpl'), name, items, updatedAt: Date.now() });
-      state.data.templates = state.data.templates.slice(0, 24);
+      upsertTemplate(name, items);
       scheduleSaveAndSync();
       showToast(`Saved template "${name}"`);
+    } else if (action === 'move-block-up' || action === 'move-block-down') {
+      const note = state.data.notes.find((n) => n.id === noteId);
+      if (note) {
+        const idx = note.blocks.findIndex((b) => b.id === blockId);
+        const nextIdx = action === 'move-block-up' ? idx - 1 : idx + 1;
+        moveBlockInNote(note, blockId, nextIdx);
+      }
     } else if (action === 'toggle-priority') {
       const note = state.data.notes.find((n) => n.id === noteId);
       const blk = note && note.blocks.find((b) => b.id === blockId);
@@ -1602,11 +1611,103 @@
     } else if (el.dataset.action === 'toggle-todo') {
       const note = state.data.notes.find((n) => n.id === el.dataset.note);
       const blk = note && note.blocks.find((b) => b.id === el.dataset.block);
-      if (blk) { blk.done = el.checked; note.updatedAt = Date.now(); scheduleSaveAndSync(); render(); }
+      if (blk) {
+        if (state.view === 'today') sessionVisibleNotes.add(note.id);
+        blk.done = el.checked;
+        note.updatedAt = Date.now();
+        scheduleSaveAndSync();
+        render();
+      }
     } else if (el.dataset.action === 'change-project') {
       const note = state.data.notes.find((n) => n.id === el.dataset.note);
       if (note) { note.projectId = el.value; note.updatedAt = Date.now(); scheduleSaveAndSync(); render(); }
+    } else if (el.dataset.action === 'move-todo-project' && el.value) {
+      moveTodoBetweenProjects(el.dataset.note, el.dataset.block, el.value);
     }
+  });
+
+  function moveTodoBetweenProjects(srcNoteId, srcBlockId, targetPid) {
+    const res = Store.moveTodoToProject(state.data, srcNoteId, srcBlockId, targetPid);
+    if (!res.moved) return;
+    if (!state.data.notes.some((n) => n.id === srcNoteId)) sessionVisibleNotes.delete(srcNoteId);
+    sessionVisibleNotes.add(res.destCardId);
+    const proj = Store.getProjectById(state.data, targetPid);
+    scheduleSaveAndSync();
+    render();
+    showToast(`Moved todo to ${proj.name}`);
+  }
+
+  function clearDragHighlights() {
+    root.querySelectorAll('.drag-over').forEach((node) => node.classList.remove('drag-over'));
+  }
+
+  root.addEventListener('dragstart', (e) => {
+    const handle = e.target.closest('.todo-drag-handle');
+    if (!handle) return;
+    if (voice) voice.stop();
+    dragInfo = { noteId: handle.dataset.note, blockId: handle.dataset.block };
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', handle.dataset.block);
+    }
+  });
+
+  root.addEventListener('dragover', (e) => {
+    if (!dragInfo) return;
+    const row = e.target.closest('.todo-row[data-note][data-block]');
+    const projTarget = e.target.closest('[data-action="select-project"][data-project]');
+    const validProj = projTarget && projTarget.dataset.project !== 'all' ? projTarget : null;
+    clearDragHighlights();
+    if (!row && !validProj) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    if (row && row.dataset.block !== dragInfo.blockId) row.classList.add('drag-over');
+    else if (validProj) validProj.classList.add('drag-over');
+  });
+
+  root.addEventListener('drop', (e) => {
+    if (!dragInfo) return;
+    const row = e.target.closest('.todo-row[data-note][data-block]');
+    const projTarget = e.target.closest('[data-action="select-project"][data-project]');
+    const validProj = projTarget && projTarget.dataset.project !== 'all' ? projTarget : null;
+    clearDragHighlights();
+
+    const { noteId: srcNoteId, blockId: srcBlockId } = dragInfo;
+    dragInfo = null;
+    if (!row && !validProj) return;
+    e.preventDefault();
+
+    if (validProj) {
+      moveTodoBetweenProjects(srcNoteId, srcBlockId, validProj.dataset.project);
+      return;
+    }
+
+    const dstNoteId = row.dataset.note;
+    const dstBlockId = row.dataset.block;
+    if (srcBlockId === dstBlockId) return;
+
+    const srcNote = state.data.notes.find((n) => n.id === srcNoteId);
+    const dstNote = state.data.notes.find((n) => n.id === dstNoteId);
+    if (!srcNote || !dstNote) return;
+
+    if (srcNote === dstNote) {
+      const dstIdx = dstNote.blocks.findIndex((b) => b.id === dstBlockId);
+      moveBlockInNote(dstNote, srcBlockId, dstIdx);
+      return;
+    }
+
+    const dstIdx = dstNote.blocks.findIndex((b) => b.id === dstBlockId);
+    const res = Store.moveBlockToNote(state.data, srcNoteId, srcBlockId, dstNoteId, dstIdx);
+    if (!res.moved) return;
+    if (res.sourceDeleted) sessionVisibleNotes.delete(srcNoteId);
+    sessionVisibleNotes.add(res.destCardId);
+    scheduleSaveAndSync();
+    render();
+  });
+
+  root.addEventListener('dragend', () => {
+    dragInfo = null;
+    clearDragHighlights();
   });
 
   root.addEventListener('input', (e) => {
@@ -1628,7 +1729,7 @@
     } else if (el.dataset.action === 'edit-title') {
       const note = state.data.notes.find((n) => n.id === el.dataset.note);
       if (note) { note.title = el.value; note.updatedAt = Date.now(); scheduleSaveAndSync(); }
-    } else if (el.dataset.block && el.dataset.note) {
+    } else if (el.dataset && el.dataset.block && el.dataset.note && el.tagName === 'TEXTAREA') {
       const note = state.data.notes.find((n) => n.id === el.dataset.note);
       const blk = note && note.blocks.find((b) => b.id === el.dataset.block);
       if (blk) { blk.text = el.value; note.updatedAt = Date.now(); autoResize(el); scheduleSaveAndSync(); }
@@ -1646,25 +1747,13 @@
     } else if ((el.id === 'link-title-input' || el.id === 'link-url-input') && e.key === 'Enter') {
       e.preventDefault();
       root.querySelector('[data-action="save-project-link"]')?.click();
-    } else if (el.dataset && el.dataset.block && el.dataset.note && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    } else if (el.tagName === 'TEXTAREA' && el.dataset && el.dataset.block && el.dataset.note && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       const note = state.data.notes.find((n) => n.id === el.dataset.note);
       if (!note) return;
       const idx = note.blocks.findIndex((b) => b.id === el.dataset.block);
       const nextIdx = e.key === 'ArrowUp' ? idx - 1 : idx + 1;
-      if (idx < 0 || nextIdx < 0 || nextIdx >= note.blocks.length) return;
-      const selStart = el.selectionStart;
-      const selEnd = el.selectionEnd;
-      const [moved] = note.blocks.splice(idx, 1);
-      note.blocks.splice(nextIdx, 0, moved);
-      note.updatedAt = Date.now();
-      scheduleSaveAndSync();
-      render();
-      const movedEl = document.querySelector(`[data-block-id="${moved.id}"]`);
-      if (movedEl) {
-        movedEl.focus();
-        try { movedEl.setSelectionRange(selStart, selEnd); } catch (err) {}
-      }
+      moveBlockInNote(note, el.dataset.block, nextIdx, { selStart: el.selectionStart, selEnd: el.selectionEnd });
     } else if (el.id === 'composer-input' && e.key === 'Enter' && !e.shiftKey && state.composerType !== 'code') {
       e.preventDefault();
       const sel = document.getElementById('composer-project');

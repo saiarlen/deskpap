@@ -575,24 +575,111 @@
       return count;
     },
 
+    getOrCreateChecklist(data, projectId = 'general', targetDate = todayIso()) {
+      const now = Date.now();
+      const isChecklistCard = (n) => {
+        if (n.archived || n.projectId !== projectId) return false;
+        const normTitle = (n.title || '').trim().toLowerCase().replace(/\s+/g, '');
+        return normTitle === 'checklist' || (String(n.id || '').startsWith('cl_') && n.blocks.every((b) => b.type === 'todo'));
+      };
+      let card = data.notes.find((n) => n.date === targetDate && isChecklistCard(n));
+      if (!card && targetDate === todayIso()) {
+        // Reuse an existing all-open checklist (even if renamed like "Check List") instead of splitting cards
+        card = data.notes.find(
+          (n) => isChecklistCard(n) && n.blocks.length > 0 && n.blocks.every((b) => b.type === 'todo' && !b.done)
+        );
+        if (card) {
+          card.date = targetDate;
+          card.updatedAt = now;
+        }
+      }
+      if (!card) {
+        card = {
+          id: makeId('cl'),
+          projectId,
+          section: 'daily',
+          date: targetDate,
+          title: 'Checklist',
+          blocks: [],
+          tags: [],
+          sourceUrl: null,
+          pinned: false,
+          archived: false,
+          updatedAt: now
+        };
+        data.notes.unshift(card);
+      }
+      return card;
+    },
+
+    cleanupEmptyNote(data, note, now = Date.now()) {
+      if (!note) return false;
+      if (note.blocks.every((b) => !b.text.trim())) {
+        data.notes = data.notes.filter((n) => n.id !== note.id);
+        data.deletedIds[note.id] = now;
+        return true;
+      }
+      note.updatedAt = now;
+      return false;
+    },
+
+    moveBlockToNote(data, srcNoteId, blockId, dstNoteId, dstIdx = 0) {
+      const srcNote = data.notes.find((n) => n.id === srcNoteId);
+      const dstNote = data.notes.find((n) => n.id === dstNoteId);
+      if (!srcNote || !dstNote || srcNote === dstNote) return { moved: false };
+      const srcIdx = srcNote.blocks.findIndex((b) => b.id === blockId);
+      if (srcIdx < 0 || dstIdx < 0 || dstIdx > dstNote.blocks.length) return { moved: false };
+
+      const now = Date.now();
+      const [blk] = srcNote.blocks.splice(srcIdx, 1);
+      dstNote.blocks.splice(dstIdx, 0, blk);
+      dstNote.updatedAt = now;
+      const sourceDeleted = this.cleanupEmptyNote(data, srcNote, now);
+      return { moved: true, sourceDeleted, destCardId: dstNote.id };
+    },
+
+    moveTodoToProject(data, sourceNoteId, blockId, targetProjectId) {
+      if (!targetProjectId || !data.projects.some((p) => p.id === targetProjectId)) {
+        return { moved: false };
+      }
+      const sourceNote = data.notes.find((n) => n.id === sourceNoteId);
+      if (!sourceNote || sourceNote.projectId === targetProjectId) return { moved: false };
+      const blkIdx = sourceNote.blocks.findIndex((b) => b.id === blockId);
+      if (blkIdx < 0) return { moved: false };
+
+      const now = Date.now();
+      const [blk] = sourceNote.blocks.splice(blkIdx, 1);
+      const destCard = this.getOrCreateChecklist(data, targetProjectId, todayIso());
+      destCard.blocks.push(blk);
+      destCard.updatedAt = now;
+
+      const sourceDeleted = this.cleanupEmptyNote(data, sourceNote, now);
+      return { moved: true, sourceDeleted, destCardId: destCard.id };
+    },
+
     toStandupReport(data, date = todayIso(), projectId = 'all') {
       const done = [];
       const nextPriority = [];
       const nextNormal = [];
       const bugs = [];
+      const today = todayIso();
+      const includeOpenPast = date === today && Boolean(data.settings && data.settings.autoCarryOver);
       for (const n of data.notes) {
-        if (n.archived || n.date !== date) continue;
+        if (n.archived) continue;
         if (projectId !== 'all' && n.projectId !== projectId) continue;
+        const isTargetDate = n.date === date;
+        const isOpenPast = includeOpenPast && n.date < date;
+        if (!isTargetDate && !isOpenPast) continue;
         const proj = this.getProjectById(data, n.projectId);
         const prefix = projectId === 'all' ? `[${proj.name}] ` : '';
         for (const b of n.blocks) {
           const txt = (b.text || '').trim();
           if (!txt) continue;
           if (b.type === 'todo') {
-            if (b.done) done.push(`- ${prefix}${txt}`);
-            else if (b.priority) nextPriority.push(`- ${prefix}[!] ${txt}`);
-            else nextNormal.push(`- ${prefix}${txt}`);
-          } else if (b.type === 'callout' && b.kind === 'bug') {
+            if (b.done && isTargetDate) done.push(`- ${prefix}${txt}`);
+            else if (!b.done && b.priority) nextPriority.push(`- ${prefix}[!] ${txt}`);
+            else if (!b.done) nextNormal.push(`- ${prefix}${txt}`);
+          } else if (isTargetDate && b.type === 'callout' && b.kind === 'bug') {
             bugs.push(`- ${prefix}${txt}`);
           }
         }

@@ -55,14 +55,14 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
   const isTodo = info.menuItemId === MENU_CLIP_TODO_ID;
   const now = Date.now();
-  const { todayIso, makeId } = self.DeskpapStore;
+  const { todayIso, makeId, isSafeHttpUrl } = self.DeskpapStore;
   const date = todayIso();
 
   try {
     const data = await self.DeskpapStore.loadLocal();
 
     const noteTitle = tab && tab.title ? tab.title.slice(0, 72) : 'Web Clip';
-    const sourceUrl = tab && tab.url && /^https?:\/\//i.test(tab.url) ? tab.url : null;
+    const sourceUrl = tab && tab.url && isSafeHttpUrl(tab.url) ? tab.url : null;
 
     const targetProject = data.settings && data.settings.activeProjectId && data.settings.activeProjectId !== 'all'
       ? data.settings.activeProjectId

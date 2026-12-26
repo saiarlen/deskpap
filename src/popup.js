@@ -10,6 +10,7 @@
   let data = null;
   let captureType = 'todo'; // todo | text
   let addingProject = false;
+  let hideDone = false;
   let syncState = 'idle'; // idle | syncing | error
   let syncLabel = 'Synced';
 
@@ -177,23 +178,7 @@
     const targetProject = activeProjectId() !== 'all' ? activeProjectId() : 'general';
 
     if (captureType === 'todo') {
-      let target = data.notes.find((n) => n.date === today && n.projectId === targetProject && n.title === 'Checklist');
-      if (!target) {
-        target = {
-          id: Store.makeId('cl'),
-          projectId: targetProject,
-          section: 'daily',
-          date: today,
-          title: 'Checklist',
-          blocks: [],
-          tags: [],
-          sourceUrl: null,
-          pinned: false,
-          archived: false,
-          updatedAt: now
-        };
-        data.notes.unshift(target);
-      }
+      const target = Store.getOrCreateChecklist(data, targetProject, today);
       target.blocks.unshift({ id: Store.makeId('b'), type: 'todo', text, done: false, priority: false, kind: 'idea', lang: 'text' });
       target.updatedAt = now;
     } else {
@@ -237,8 +222,8 @@
   }
 
   function render() {
-    const prevBody = root.querySelector('.popup-body');
-    const prevScroll = prevBody ? prevBody.scrollTop : 0;
+    const prevList = root.querySelector('.popup-todo-list');
+    const prevScroll = prevList ? prevList.scrollTop : 0;
     const prevProjBar = root.querySelector('.popup-proj-scroll');
     const prevProjScroll = prevProjBar ? prevProjBar.scrollLeft : 0;
     applyTheme();
@@ -248,6 +233,7 @@
     const openCount = todos.filter((t) => !t.done).length;
     const totalCount = todos.length;
     const doneCount = totalCount - openCount;
+    const visibleTodos = hideDone ? todos.filter((t) => !t.done) : todos;
     const pct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
 
     const activeProjObj = pid !== 'all' ? Store.getProjectById(data, pid) : null;
@@ -314,13 +300,16 @@
           ${totalCount ? `
             <div class="progress-track" style="height:5px;flex-shrink:0"><div class="progress-fill" style="width:${pct}%"></div></div>` : ''}
 
-          <div style="display:flex;align-items:center;justify-content:space-between;font-size:var(--fs-xs);font-weight:var(--fw-semibold);color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em">
+          <div style="display:flex;align-items:center;justify-content:space-between;font-size:var(--fs-xs);font-weight:var(--fw-semibold);color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;flex-shrink:0">
             <span>${activeProjObj ? esc(activeProjObj.name) : 'All Projects'} Checklist</span>
-            <span>${openCount} open</span>
+            <span style="display:inline-flex;align-items:center;gap:6px">
+              ${doneCount > 0 ? `<button class="btn btn-xs btn-ghost" style="text-transform:none;letter-spacing:0" data-action="toggle-hide-done">${hideDone ? 'Show done' : 'Hide done'}</button>` : ''}
+              <span>${openCount} open</span>
+            </span>
           </div>
 
           <div class="popup-todo-list">
-            ${todos.length ? todos.map((t) => {
+            ${visibleTodos.length ? visibleTodos.map((t) => {
               const p = Store.getProjectById(data, t.projectId);
               return `
                 <label class="popup-todo ${t.done ? 'done' : ''} ${t.priority ? 'is-priority' : ''}">
@@ -335,7 +324,7 @@
                       </span>` : ''}
                   </span>
                 </label>`;
-            }).join('') : `<div style="text-align:center;font-size:var(--fs-sm);color:var(--text-muted);padding:20px 8px">No todos in ${activeProjObj ? esc(activeProjObj.name) : 'this view'} yet.</div>`}
+            }).join('') : `<div style="text-align:center;font-size:var(--fs-sm);color:var(--text-muted);padding:20px 8px">${hideDone && doneCount > 0 ? 'All open todos done — click "Show done" above.' : `No todos in ${activeProjObj ? esc(activeProjObj.name) : 'this view'} yet.`}</div>`}
           </div>
         </main>
 
@@ -350,8 +339,8 @@
         </footer>
       </div>
     `;
-    const nextBody = root.querySelector('.popup-body');
-    if (nextBody && prevScroll > 0) nextBody.scrollTop = prevScroll;
+    const nextList = root.querySelector('.popup-todo-list');
+    if (nextList && prevScroll > 0) nextList.scrollTop = prevScroll;
     const nextProjBar = root.querySelector('.popup-proj-scroll');
     if (nextProjBar && prevProjScroll > 0) nextProjBar.scrollLeft = prevProjScroll;
   }
@@ -391,6 +380,9 @@
       data.settings.theme = data.settings.theme === 'obsidian' ? 'paper' : 'obsidian';
       data.settings.updatedAt = Date.now();
       await saveAndSync();
+      renderPreserveDraft();
+    } else if (action === 'toggle-hide-done') {
+      hideDone = !hideDone;
       renderPreserveDraft();
     } else if (action === 'mode-todo') {
       captureType = 'todo';

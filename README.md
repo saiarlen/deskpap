@@ -10,10 +10,10 @@
   </p>
 
   <p>
-    <a href="https://github.com/saiarlen/deskpap/tags"><img src="https://img.shields.io/badge/version-v1.1.2-3f48cc?style=flat-square" alt="Version v1.1.2" /></a>
+    <a href="https://github.com/saiarlen/deskpap/tags"><img src="https://img.shields.io/badge/version-v1.1.3-3f48cc?style=flat-square" alt="Version v1.1.3" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-1f7a4c?style=flat-square" alt="MIT License" /></a>
     <img src="https://img.shields.io/badge/Manifest-V3-2c2a27?style=flat-square" alt="Manifest V3" />
-    <img src="https://img.shields.io/badge/size-~52%20KB-1d6f63?style=flat-square" alt="Lightweight ~52 KB" />
+    <img src="https://img.shields.io/badge/size-~54%20KB-1d6f63?style=flat-square" alt="Lightweight ~54 KB" />
     <a href="https://github.com/sponsors/saiarlen"><img src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-b84a27?style=flat-square&logo=githubsponsors&logoColor=white" alt="Sponsor deskpap" /></a>
   </p>
 </div>
@@ -40,7 +40,7 @@
 ## Features
 
 ### 1. Three Switchable Workspace Views
-- **Quick Popup (`400×560`):** Instant capture for todos and notes, scrollable project switcher chips with sticky `+`, priority checklist, voice typing, and live sync status.
+- **Quick Popup (`400×560`):** Sticky quick-capture bar, scrollable project switcher chips with sticky `+`, `Hide done` focus toggle, priority checklist, voice typing, and live sync status.
 - **Pinned Side Panel:** Keep your notebook pinned beside docs, meetings, articles, or code (`Cmd+Shift+K` on Mac / `Alt+Shift+D` on Windows/Linux).
 - **Full Desk:** Responsive 2-column notebook (`>= 780px`) with project sidebar, open-todo counts, quick-links, and full block editor.
 - **Toolbar Icon Preference:** Choose in Settings whether clicking Chrome's toolbar icon opens **Popup** or **Pin Panel**.
@@ -48,11 +48,11 @@
 ### 2. Tactile Kindle Paper & Dark UI
 - **Eye-Friendly Themes:** Switch anytime between **Kindle Light** (warm ruled paper sheets & soft elevation shadows) and **Kindle Dark** (matte e-ink charcoal).
 - **5 Ink Accents:** Customize your desk with **Kindle Ink B&W**, **Indigo**, **Sage**, **Terracotta**, or **Amber**.
-- **Zero UI Bloat:** ~52 KB total, vanilla JavaScript, zero external dependencies, and zero layout jumping.
+- **Zero UI Bloat:** ~54 KB total, vanilla JavaScript, zero external dependencies, and zero layout jumping.
 
 ### 3. Voice Typing, Checklists & Templates
 - **Built-in Voice-to-Text (`Alt+V`):** Dictate hands-free directly into todos, notes, and callouts with support for 10 languages in Settings.
-- **Priority (`!`) & Reordering (`Alt + ↑/↓`):** Flag urgent tasks with `!` (pinned to the top in Popup) and move blocks cleanly with keyboard shortcuts.
+- **Priority (`!`), Drag/Swap Reorder & Cross-Project Move:** Flag urgent tasks with `!` (pinned to top in Popup), reorder items with hover `↑`/`↓`, drag handles (`⋮⋮`), or `Alt + ↑/↓`, and move individual todos between projects (`↗` or drag onto any project).
 - **Reusable Checklist Templates:** Insert checklists (**PR Review**, **Deploy Check**, or custom routines) in one click, or save any checklist with **Save tpl**.
 - **Code Snippets, Callouts & Web Clipper:** Syntax-clean code blocks with 1-click Copy, labeled callouts (`idea` / `bug` / `reminder`), `#tags`, and right-click text clipping from any webpage.
 

@@ -359,6 +359,9 @@ a { color: inherit; }
   border-radius: 2px;
   flex-shrink: 0;
 }
+[data-theme="obsidian"] .proj-dot {
+  box-shadow: 0 0 0 1px rgba(230, 226, 216, 0.22);
+}
 
 .sidebar-foot {
   margin-top: auto;
@@ -961,40 +964,95 @@ a { color: inherit; }
 .block-row:focus-within .block-rm { opacity: 1; pointer-events: auto; }
 .block-rm:hover { color: var(--danger); background: var(--danger-soft); }
 
-/* Priority flag on todos */
-.todo-prio-btn {
-  opacity: 0;
-  pointer-events: none;
-  width: 20px;
+/* Priority flag & hover reorder/move tools on todos */
+.todo-drag-handle {
+  opacity: 0.28;
+  width: 12px;
   height: 20px;
+  margin-left: -4px;
   margin-top: 1px;
-  border-radius: var(--r-xs);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-bold);
+  font-size: 10px;
+  letter-spacing: -1px;
   color: var(--text-muted);
-  background: var(--surface-muted);
   display: inline-grid;
   place-items: center;
+  cursor: grab;
+  user-select: none;
   flex-shrink: 0;
-  transition: opacity var(--t-smooth), color var(--t-smooth), background-color var(--t-smooth);
+  transition: opacity var(--t-smooth), color var(--t-smooth);
 }
-.block-row:hover .todo-prio-btn,
-.block-row:focus-within .todo-prio-btn,
-.todo-prio-btn.active {
+.block-row:hover .todo-drag-handle,
+.block-row:focus-within .todo-drag-handle {
   opacity: 1;
-  pointer-events: auto;
+  color: var(--text-secondary);
 }
-.todo-prio-btn.active {
+.todo-prio-mark {
   color: var(--warn);
-  background: var(--warn-soft);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  flex-shrink: 0;
 }
 .block-row.is-priority .block-text:not(.done) {
   font-weight: var(--fw-medium);
 }
-.block-row.todo-row .block-rm {
-  position: static;
-  flex-shrink: 0;
+.todo-row-tools {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  opacity: 0;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  z-index: 2;
+  transition: opacity var(--t-smooth);
 }
+.block-row:hover .todo-row-tools,
+.todo-row-tools:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.todo-tool-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  color: var(--text-secondary);
+  display: inline-grid;
+  place-items: center;
+  transition: background-color var(--t-smooth), color var(--t-smooth);
+}
+.todo-tool-btn:hover { background: var(--surface-muted); color: var(--text); }
+.todo-tool-btn.active { color: var(--warn); background: var(--warn-soft); }
+.todo-tool-btn.danger:hover { color: var(--danger); background: var(--danger-soft); }
+.todo-tool-btn:disabled { opacity: 0.3; pointer-events: none; }
+.todo-move-sel {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 22px;
+  height: 20px;
+  border: none;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  text-align: center;
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--t-smooth), color var(--t-smooth);
+}
+.todo-move-sel:hover { background: var(--surface-muted); color: var(--accent); }
+.todo-move-sel option { background: var(--surface); color: var(--text); }
+.todo-row.drag-over { border-top: 2px solid var(--accent); }
+[data-project].drag-over { outline: 2px solid var(--accent); background: var(--accent-soft); }
 
 /* Project Quick-Links Strip */
 .proj-links-strip {
@@ -1432,20 +1490,23 @@ body.view-popup {
 .popup-body {
   flex: 1 1 0%;
   min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  padding: 12px;
+  overflow: hidden;
+  padding: 12px 12px 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
 .popup-todo-list {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding-bottom: 6px;
+  padding-bottom: 10px;
 }
 
 /* Physical ruled notebook strip for popup todos */

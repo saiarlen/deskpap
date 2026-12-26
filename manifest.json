@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "deskpap — Notebook, Checklists & Side Panel",
   "short_name": "deskpap",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "Tactile Kindle-style notebook & daily checklist with voice typing, side panel, projects & automatic Google Sync.",
   "icons": {
     "16": "icons/icon16.png",
