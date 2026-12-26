@@ -90,15 +90,21 @@
           }
           if (on) showToast('Listening… speak now (Alt+V to stop)');
         },
-        onNeedTabSetup: () => {
+        onNeedTabSetup: async () => {
           if (isFullPage) {
             showToast('Enable Microphone in Chrome site settings for deskpap');
             return;
           }
-          if (chrome.tabs && chrome.tabs.create) {
-            chrome.tabs.create({ url: chrome.runtime.getURL('fullpage.html?mic=1') });
+          if (chrome.tabs) {
+            const micUrl = chrome.runtime.getURL('fullpage.html?mic=1');
+            const existing = await chrome.tabs.query({ url: chrome.runtime.getURL('fullpage.html*') });
+            if (existing && existing[0]) {
+              await chrome.tabs.update(existing[0].id, { active: true, url: micUrl });
+            } else if (chrome.tabs.create) {
+              await chrome.tabs.create({ url: micUrl });
+            }
           }
-          showToast('Click Allow Microphone in the opened Full Desk tab');
+          showToast('Click Allow Microphone in the Full Desk tab');
         },
         onError: (msg) => showToast(msg)
       })
@@ -1171,6 +1177,7 @@
     const el = e.target.closest('[data-action]');
     if (!el) return;
     const action = el.dataset.action;
+    if (voice && action !== 'toggle-voice') voice.stop();
     const noteId = el.dataset.note;
     const blockId = el.dataset.block;
 
@@ -1716,9 +1723,15 @@
     }
   });
 
-  window.addEventListener('beforeunload', flushPendingSave);
+  window.addEventListener('beforeunload', () => {
+    if (voice) voice.stop();
+    flushPendingSave();
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushPendingSave();
+    if (document.visibilityState === 'hidden') {
+      if (voice) voice.stop();
+      flushPendingSave();
+    }
   });
 
   if (chrome.storage && chrome.storage.onChanged) {

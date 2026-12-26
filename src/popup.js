@@ -36,9 +36,15 @@
             btn.title = on ? 'Stop voice typing (Alt+V)' : 'Voice type (Alt+V)';
           }
         },
-        onNeedTabSetup: () => {
-          if (chrome.tabs && chrome.tabs.create) {
-            chrome.tabs.create({ url: chrome.runtime.getURL('fullpage.html?mic=1') });
+        onNeedTabSetup: async () => {
+          if (chrome.tabs) {
+            const micUrl = chrome.runtime.getURL('fullpage.html?mic=1');
+            const existing = await chrome.tabs.query({ url: chrome.runtime.getURL('fullpage.html*') });
+            if (existing && existing[0]) {
+              await chrome.tabs.update(existing[0].id, { active: true, url: micUrl });
+            } else if (chrome.tabs.create) {
+              await chrome.tabs.create({ url: micUrl });
+            }
             window.close();
           }
         },
@@ -156,6 +162,7 @@
   }
 
   window.addEventListener('pagehide', () => {
+    if (voice) voice.stop();
     if (syncPending && chrome.runtime && chrome.runtime.sendMessage) {
       chrome.runtime.sendMessage({ type: 'deskpap-sync' }).catch(() => {});
     }
@@ -362,6 +369,7 @@
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const action = btn.dataset.action;
+    if (voice && action !== 'toggle-voice') voice.stop();
 
     if (action === 'select-project') {
       data.settings.activeProjectId = btn.dataset.project;
@@ -455,7 +463,8 @@
       if (area === 'local' && changes.deskpap_data && changes.deskpap_data.newValue) {
         data = Store.normalizeData(changes.deskpap_data.newValue);
         const ae = document.activeElement;
-        if (!ae || (ae.tagName !== 'INPUT' && ae.tagName !== 'TEXTAREA')) {
+        const busy = (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) || (voice && voice.isListening());
+        if (!busy) {
           render();
         }
       }
@@ -474,7 +483,7 @@
       const selStart = inp ? inp.selectionStart : 0;
       const selEnd = inp ? inp.selectionEnd : 0;
       data = merged;
-      if (!addingProject) {
+      if (!addingProject && !(voice && voice.isListening())) {
         render();
         const nextInp = document.getElementById('quick-input');
         if (nextInp && typed) {

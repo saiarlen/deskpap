@@ -27,10 +27,14 @@
   function createSession({ lang = 'en-US', getTarget, onUpdate, onStateChange, onNeedTabSetup, onError }) {
     let rec = null;
     let listening = false;
+    let starting = false;
+    let cancelled = false;
     let prefix = '';
     let committed = '';
 
     function stop() {
+      cancelled = true;
+      starting = false;
       if (rec) {
         const current = rec;
         rec = null;
@@ -47,20 +51,34 @@
         onError?.('Voice typing is not supported in this Chrome window');
         return;
       }
-      if (listening) {
+      if (listening || starting) {
         stop();
         return;
       }
 
       const target = getTarget?.();
       if (!target) return;
+      starting = true;
+      cancelled = false;
       prefix = target.value || '';
       committed = '';
 
       try {
         await requestMicPermission();
       } catch (err) {
-        onNeedTabSetup?.(err);
+        starting = false;
+        if (cancelled) return;
+        const name = err && err.name ? String(err.name) : '';
+        if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          onError?.('No microphone found on this device');
+        } else {
+          onNeedTabSetup?.(err);
+        }
+        return;
+      }
+
+      if (cancelled) {
+        starting = false;
         return;
       }
 
@@ -71,8 +89,10 @@
         rec.lang = lang || navigator.language || 'en-US';
 
         rec.onstart = () => {
+          starting = false;
           listening = true;
           onStateChange?.(true);
+          getTarget?.()?.focus();
         };
 
         rec.onresult = (event) => {
@@ -99,18 +119,23 @@
 
         rec.onerror = (event) => {
           const code = event && event.error;
-          if (code === 'aborted') return;
-          if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
+          if (code === 'aborted' || code === 'no-speech') return;
+          if (code === 'audio-capture') {
+            stop();
+            onError?.('No working microphone detected');
+            return;
+          }
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
             stop();
             onNeedTabSetup?.(new Error(code));
             return;
           }
-          if (code === 'no-speech') return;
           onError?.(`Voice input stopped (${code || 'error'})`);
           stop();
         };
 
         rec.onend = () => {
+          starting = false;
           rec = null;
           if (listening) {
             listening = false;
@@ -130,10 +155,10 @@
       stop,
       toggle(nextLang) {
         if (nextLang) lang = nextLang;
-        return listening ? stop() : start();
+        return (listening || starting) ? stop() : start();
       },
       isListening() {
-        return listening;
+        return listening || starting;
       },
       setLang(nextLang) {
         if (nextLang) lang = nextLang;
