@@ -697,6 +697,32 @@ a { color: inherit; }
 
 .composer-right { display: flex; align-items: center; gap: 7px; }
 
+@keyframes voicePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+.voice-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-xs);
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-secondary);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  flex-shrink: 0;
+  transition: background-color var(--t-smooth), color var(--t-smooth), border-color var(--t-smooth);
+}
+.voice-btn:hover { background: var(--surface-hover); color: var(--text); }
+.voice-btn svg { width: 14px; height: 14px; }
+.voice-btn.listening {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: var(--danger);
+  animation: voicePulse 1.2s ease-in-out infinite;
+}
+
 .proj-select {
   appearance: none;
   -webkit-appearance: none;

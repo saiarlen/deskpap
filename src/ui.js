@@ -4,6 +4,7 @@
 
   const Store = window.DeskpapStore;
   const Drive = window.DeskpapDrive;
+  const Voice = window.DeskpapVoice;
   const isFullPage = document.body.classList.contains('view-fullpage');
 
   const ICONS = {
@@ -25,6 +26,7 @@
     chevR: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>',
     handoff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 5l7 7-7 7"/></svg>',
     sync: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>',
     google: '<svg viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>'
   };
 
@@ -72,8 +74,35 @@
 
   function isUserTyping() {
     const ae = document.activeElement;
-    return Boolean(ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'));
+    return Boolean((ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT')) || (voice && voice.isListening()));
   }
+
+  const voice = Voice && Voice.isSupported()
+    ? Voice.createSession({
+        getTarget: () => document.getElementById('composer-input'),
+        onUpdate: (el) => { autoResize(el); el.focus(); },
+        onStateChange: (on) => {
+          const btn = root.querySelector('[data-action="toggle-voice"]');
+          if (btn) {
+            btn.classList.toggle('listening', on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            btn.title = on ? 'Stop voice typing (Alt+V)' : 'Voice type (Alt+V)';
+          }
+          if (on) showToast('Listening… speak now (Alt+V to stop)');
+        },
+        onNeedTabSetup: () => {
+          if (isFullPage) {
+            showToast('Enable Microphone in Chrome site settings for deskpap');
+            return;
+          }
+          if (chrome.tabs && chrome.tabs.create) {
+            chrome.tabs.create({ url: chrome.runtime.getURL('fullpage.html?mic=1') });
+          }
+          showToast('Click Allow Microphone in the opened Full Desk tab');
+        },
+        onError: (msg) => showToast(msg)
+      })
+    : null;
 
   function activeProjectId() {
     return (state.data && state.data.settings && state.data.settings.activeProjectId) || 'all';
@@ -276,6 +305,7 @@
   }
 
   function submitComposer(rawText, chosenProjectId) {
+    if (voice) voice.stop();
     const text = rawText.trim();
     if (!text) return;
     const now = Date.now();
@@ -537,6 +567,7 @@
           </div>
           <div class="composer-right">
             <button class="btn btn-xs btn-ghost" data-action="open-templates" title="Checklist templates">Templates</button>
+            ${voice ? `<button class="voice-btn ${voice.isListening() ? 'listening' : ''}" data-action="toggle-voice" aria-pressed="${voice.isListening() ? 'true' : 'false'}" title="${voice.isListening() ? 'Stop voice typing (Alt+V)' : 'Voice type (Alt+V)'}">${ICONS.mic}</button>` : ''}
             <select id="composer-project" class="proj-select" title="Save to project">${projOpts}</select>
             <button class="btn btn-sm btn-primary" data-action="submit-composer">Add</button>
           </div>
@@ -783,6 +814,23 @@
                   <span>Prompt to carry over unfinished todos</span>
                   <input type="checkbox" id="setting-carryover" ${s.autoCarryOver ? 'checked' : ''}>
                 </label>
+                <div class="panel-row">
+                  <span style="font-size:var(--fs-sm);font-weight:var(--fw-medium);color:var(--text-secondary)">Voice typing language</span>
+                  <select id="setting-voice-lang" class="proj-select">
+                    ${[
+                      ['en-US', 'English (US)'],
+                      ['en-IN', 'English (India)'],
+                      ['en-GB', 'English (UK)'],
+                      ['es-ES', 'Español'],
+                      ['fr-FR', 'Français'],
+                      ['de-DE', 'Deutsch'],
+                      ['pt-BR', 'Português'],
+                      ['hi-IN', 'हिन्दी'],
+                      ['ja-JP', '日本語'],
+                      ['zh-CN', '中文']
+                    ].map(([code, label]) => `<option value="${code}" ${(s.voiceLang || 'en-US') === code ? 'selected' : ''}>${label}</option>`).join('')}
+                  </select>
+                </div>
               </div>
 
               <div class="panel">
@@ -1502,6 +1550,8 @@
         render();
         showToast('Note restored');
       }
+    } else if (action === 'toggle-voice') {
+      if (voice) voice.toggle(state.data.settings.voiceLang);
     } else if (action === 'archive-done') {
       const count = Store.archiveCompleted(state.data, Store.todayIso());
       if (count > 0) {
@@ -1522,6 +1572,11 @@
     } else if (el.id === 'setting-carryover') {
       state.data.settings.autoCarryOver = el.checked;
       state.data.settings.updatedAt = Date.now();
+      scheduleSaveAndSync();
+    } else if (el.id === 'setting-voice-lang') {
+      state.data.settings.voiceLang = el.value;
+      state.data.settings.updatedAt = Date.now();
+      if (voice) voice.setLang(el.value);
       scheduleSaveAndSync();
     } else if (el.id === 'import-json-input' && el.files && el.files[0]) {
       try {
@@ -1652,6 +1707,9 @@
       state.searchQuery = '';
       render();
       if (state.modal === 'search') setTimeout(() => document.getElementById('palette-input')?.focus(), 20);
+    } else if (e.altKey && e.key.toLowerCase() === 'v') {
+      e.preventDefault();
+      if (voice) voice.toggle(state.data && state.data.settings ? state.data.settings.voiceLang : 'en-US');
     } else if (e.key === 'Escape' && state.modal) {
       state.modal = null;
       render();
@@ -1683,5 +1741,16 @@
     state.chromeUsage = await Store.getChromeSyncUsage();
     render();
     runSyncCycle(false);
+    if (isFullPage && Voice && new URLSearchParams(window.location.search).get('mic') === '1') {
+      try { history.replaceState(null, '', 'fullpage.html'); } catch (e) {}
+      Voice.requestMicPermission()
+        .then(() => {
+          showToast('Microphone enabled — click Mic or press Alt+V anytime');
+          document.getElementById('composer-input')?.focus();
+        })
+        .catch(() => {
+          showToast('Allow Microphone in Chrome site settings to enable voice typing');
+        });
+    }
   })();
 })();

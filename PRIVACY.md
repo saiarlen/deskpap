@@ -10,6 +10,7 @@
 - **Open Tab Titles & URLs (`tabs`):** Accessed **only** when you explicitly click **Wrap Up** with *"Include open browser tabs"* checked, or when switching between Popup, Side Panel, and Full Desk views. No browsing history is tracked or collected in the background.
 - **Selected Page Text (`contextMenus`):** Accessed **only** when you highlight text and explicitly choose *"Save note to deskpap"* or *"Add as todo in deskpap"* from the right-click menu.
 - **Optional Google Drive Sync (`identity` + `googleapis.com`):** When enabled with Google OAuth, backups are written solely to your own private Google Drive `appDataFolder` (`deskpap-backup.json`).
+- **Optional Voice Typing (Microphone):** Accessed **only** when you explicitly click the Mic button or press `Alt+V` to dictate a note or todo via Chrome's built-in Web Speech API. Audio is never recorded, stored, or sent to any deskpap server.
 
 ## Data Sharing & Third Parties
 - **deskpap** has no backend servers, no analytics, no telemetry, no ads, and does not sell, share, or transfer user data to any third party.

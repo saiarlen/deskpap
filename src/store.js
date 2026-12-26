@@ -73,6 +73,7 @@
         autoCarryOver: true,
         activeProjectId: 'all',
         toolbarMode: 'popup',
+        voiceLang: 'en-US',
         updatedAt: now
       },
       projects: defaultProjects(),
@@ -192,6 +193,7 @@
           ? rawSettings.activeProjectId
           : 'all',
         toolbarMode: rawSettings.toolbarMode === 'sidepanel' ? 'sidepanel' : 'popup',
+        voiceLang: typeof rawSettings.voiceLang === 'string' && /^[a-z]{2,3}(-[A-Z0-9]{2,4})?$/.test(rawSettings.voiceLang) ? rawSettings.voiceLang : 'en-US',
         updatedAt: Number(rawSettings.updatedAt) || 0
       },
       projects,
@@ -405,6 +407,7 @@
         autoCarryOver: data.settings.autoCarryOver,
         activeProjectId: data.settings.activeProjectId,
         toolbarMode: data.settings.toolbarMode === 'sidepanel' ? 'sidepanel' : 'popup',
+        voiceLang: data.settings.voiceLang || 'en-US',
         updatedAt: Number(data.settings.updatedAt) || 0
       },
       projects: data.projects,

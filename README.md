@@ -13,7 +13,8 @@ Never lose track of dev notes, bug points, code snippets, or unfinished todos be
 - **Automatic Chrome Google Sync:** Uses your signed-in Chrome profile immediately with zero API keys or setup. Optional one-click **Google Drive (`appDataFolder`)** backup also supported.
 - **Built for Developers:** Interactive checklists, syntax-clean **Code Snippets** (1-click copy), labeled **Callouts** (`idea` / `bug` / `reminder`), `#tags`, right-click web clipper, and `.md`/`.json` export.
 
-## What's New in v1.1.0
+## What's New in v1.1.1
+- **Voice-to-Text Dictation (`Mic` / `Alt+V`):** Hands-free speech-to-text typing directly into todos, notes, code, and bug callouts (with multi-language selection in Settings and one-time tab mic setup).
 - **1-Click Standup / EOD Report:** Click **Standup** on Today (or inside **Wrap Up**) to copy a formatted Markdown summary grouped by *Done*, *Next* (`[!]` priorities first), and *Blockers / Bugs*.
 - **Project Quick-Links:** Pin up to 8 repo, Jira, staging, or PR URLs per project (`+ Link` with instant *Use current browser tab*).
 - **Checklist Templates:** Save any reusable checklist (`Save tpl`) or insert stock templates (**PR Review**, **Deploy Check**) in one click.
@@ -39,6 +40,7 @@ Never lose track of dev notes, bug points, code snippets, or unfinished todos be
 
 ## Keyboard Shortcuts & Tips
 - `Cmd/Ctrl + K` — Instant search across notes, todos, code, `#tags`, and archived entries.
+- `Alt + V` — Start or stop **Voice Typing** inside Popup, Side Panel, or Full Desk.
 - `Cmd+Shift+K` (Mac) / `Alt+Shift+D` (Win/Linux) — Open the pinned Side Panel.
 - `Enter` in quick composer — Add todo/note directly to the active project.
 - `Enter` inside a todo — Insert next todo below; `Backspace` on an empty todo removes it.

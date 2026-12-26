@@ -4,6 +4,7 @@
 
   const Store = window.DeskpapStore;
   const Drive = window.DeskpapDrive;
+  const Voice = window.DeskpapVoice;
   const root = document.getElementById('popup-app');
 
   let data = null;
@@ -19,8 +20,34 @@
     panel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>',
     expand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>',
     sync: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>'
   };
+
+  const voice = Voice && Voice.isSupported()
+    ? Voice.createSession({
+        getTarget: () => document.getElementById('quick-input'),
+        onUpdate: (el) => { el.focus(); },
+        onStateChange: (on) => {
+          const btn = root.querySelector('[data-action="toggle-voice"]');
+          if (btn) {
+            btn.classList.toggle('listening', on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            btn.title = on ? 'Stop voice typing (Alt+V)' : 'Voice type (Alt+V)';
+          }
+        },
+        onNeedTabSetup: () => {
+          if (chrome.tabs && chrome.tabs.create) {
+            chrome.tabs.create({ url: chrome.runtime.getURL('fullpage.html?mic=1') });
+            window.close();
+          }
+        },
+        onError: (msg) => {
+          const inp = document.getElementById('quick-input');
+          if (inp) inp.placeholder = msg;
+        }
+      })
+    : null;
 
   function esc(str) {
     return String(str || '')
@@ -135,6 +162,7 @@
   });
 
   async function quickAdd(rawText) {
+    if (voice) voice.stop();
     const text = rawText.trim();
     if (!text) return;
     const today = Store.todayIso();
@@ -269,7 +297,10 @@
                 <button class="mode-pill ${captureType === 'todo' ? 'active' : ''}" data-action="mode-todo">Todo</button>
                 <button class="mode-pill ${captureType === 'text' ? 'active' : ''}" data-action="mode-text">Note</button>
               </div>
-              <button class="btn btn-xs btn-primary" data-action="submit-quick">Add</button>
+              <div style="display:flex;align-items:center;gap:6px">
+                ${voice ? `<button class="voice-btn ${voice.isListening() ? 'listening' : ''}" data-action="toggle-voice" aria-pressed="${voice.isListening() ? 'true' : 'false'}" title="${voice.isListening() ? 'Stop voice typing (Alt+V)' : 'Voice type (Alt+V)'}">${ICONS.mic}</button>` : ''}
+                <button class="btn btn-xs btn-primary" data-action="submit-quick">Add</button>
+              </div>
             </div>
           </div>
 
@@ -359,6 +390,8 @@
     } else if (action === 'mode-text') {
       captureType = 'text';
       renderPreserveDraft();
+    } else if (action === 'toggle-voice') {
+      if (voice) voice.toggle(data && data.settings ? data.settings.voiceLang : 'en-US');
     } else if (action === 'submit-quick') {
       const inp = document.getElementById('quick-input');
       if (inp) await quickAdd(inp.value);
@@ -406,6 +439,13 @@
     } else if (e.target.id === 'popup-proj-input' && e.key === 'Enter') {
       e.preventDefault();
       await addProject(e.target.value);
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.altKey && e.key.toLowerCase() === 'v') {
+      e.preventDefault();
+      if (voice) voice.toggle(data && data.settings ? data.settings.voiceLang : 'en-US');
     }
   });
 
